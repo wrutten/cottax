@@ -15,7 +15,7 @@ from cottax.assemblies.jax import flat
 from cottax.consumers.visualization.interface_types import Around
 from cottax.consumers.visualization.latex import LatexFormatter
 from cottax.consumers.visualization.latex.xdsm import LATIN_MODERN
-from cottax.core import FunctionalNode, Mint
+from cottax.core import ConditionalNode, FunctionalNode, Mint
 from cottax.core.realisation import implemented
 
 
@@ -80,9 +80,9 @@ def bound(name: str, lo: float, hi: float) -> tuple[cx.RelationalCondition, dict
         given[at] = value
         return at
     low, high = side(lo, cx.lower), side(hi, cx.upper)
-    requirement = cx.RelationalCondition(
+    requirement = ConditionalNode(cx.RelationalCondition(
         (cx.Relation(low, x, cx.Le), cx.Relation(x, high, cx.Le)), (), (),
-        tuple(p for p in (low, high) if p is not None))
+        tuple(p for p in (low, high) if p is not None)))
     return requirement, given
 
 

@@ -40,6 +40,7 @@ import dataclasses
 
 import cottax.assemblies.jax as cx
 from cottax.assemblies.jax import flat
+from cottax.core import ConditionalNode
 from cottax.core.frozen import OrderedMap
 from cottax.core.maths.plan import Combine, Cut, Delete, Insert, Nest, Rename
 from cottax.relational import Determine, Undetermine
@@ -65,8 +66,9 @@ def insert(name, node):
 def condition(relations=(), objectives=(), parameters=()):
     '''A condition node determining nothing, as a distributed plan inserts one (not a graph
     operation).'''
-    return cx.RelationalCondition(relations=tuple(relations), objectives=tuple(objectives),
-                                  owns_inside=(), reads_outside=tuple(parameters))
+    return ConditionalNode(cx.RelationalCondition(
+        relations=tuple(relations), objectives=tuple(objectives), owns_inside=(),
+        reads_outside=tuple(parameters)))
 
 
 def combine(into, *requirements):
@@ -99,10 +101,10 @@ def aao(base):
             # the declared optimiser owns the couplings and their copies as well
             + Undetermine(SYSTEM)
             + Determine(SYSTEM, (z1, z2, x1, y1_hat, y2_hat, y1, y2))
-            + Insert(OrderedMap(((held, cx.RelationalCondition(
+            + Insert(OrderedMap(((held, ConditionalNode(cx.RelationalCondition(
                 relations=(cx.Relation(y1_hat, y1, cx.Eq), cx.Relation(y2_hat, y2, cx.Eq),
                            cx.Relation(y1, Y1, cx.Eq), cx.Relation(y2, Y2, cx.Eq)),
-                objectives=(), owns_inside=(), reads_outside=())),)))
+                objectives=(), owns_inside=(), reads_outside=()))),)))
             # every requirement held by the optimiser
             + Combine(SYSTEM, (SYSTEM, held, G1_NODE, G2_NODE, *BOUND_NODES.values()),
                       cx.RelationalCondition))
