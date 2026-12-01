@@ -18,13 +18,14 @@ import cottax.assemblies.jax as cx                                    # noqa: E4
 from cottax.assemblies.jax import flat                                # noqa: E402
 from sellar_helpers import START, declared_xdsm, sellar, with_solvers  # noqa: E402
 from distributed_architectures import (                               # noqa: E402
-    RUNS, aao, aso, atc, bliss2000, co, epd, idf, ipd, mdf, qsd, sand,
+    RUNS, aao, alc, aso, atc, bliss2000, co, epd, idf, ipd, mdf, qsd, sand,
 )
 
 RECIPES = {
     'SAND': sand, 'IDF': idf, 'AAO': aao, 'MDF': mdf,
     'CO1': lambda base: co(base, version=1), 'CO2': co,
-    'IPD': ipd, 'EPD': epd, 'ATC': atc, 'QSD': qsd, 'ASO': aso, 'BLISS-2000': bliss2000,
+    'IPD': ipd, 'EPD': epd, 'ATC': atc, 'ALC': alc, 'QSD': qsd, 'ASO': aso,
+    'BLISS-2000': bliss2000,
 }
 '''Each plan of `RUNS` and the recipe the notebook builds it with.'''
 

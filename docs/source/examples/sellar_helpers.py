@@ -157,6 +157,16 @@ class ElasticResidual(Mint):
 class Barrier(Mint):
     '''The barrier on the elastic variables, lowered in EPD's outer loop.'''
 
+class Multiplier(Mint):
+    '''The Lagrange multiplier estimates of a vector of consistencies, ALC's `v`.'''
+
+class Updated(Mint):
+    '''Multiplier estimates after one update of the method of multipliers, ALC's `v⁺`.'''
+
+class Previous(Mint):
+    '''What one subproblem reads of another's variables, held at its value from the previous
+    pass: the copy an alternating loop owns.'''
+
 
 place = flat.place
 z1, z2, x1, y1, y2, f1, f2, f, g1, g2 = map(place, ('z1', 'z2', 'x1', 'y1', 'y2',
@@ -208,6 +218,28 @@ def _copies() -> dict[str, str]:
     return names
 
 
+def _alc_copies() -> dict[str, str]:
+    '''ALC's copies in Tosserams et al.'s notation, by plain spelling: subsystem `j`'s copy of a
+    linking variable with `(j)` over it and no hat, the alternating loop's copy of it with a
+    prime, and the start of each.'''
+    names = {}
+    for spelled, body, sup in (('^copy2.z1', 'z_1', '(2)'), ('^copy2.z2', 'z_2', '(2)'),
+                               ('^copy2.y1', 'y_1', '(2)'), ('^copy1.y2', 'y_2', '(1)'),
+                               ('^previous.^copy2.z1', 'z_1', r'(2)\prime'),
+                               ('^previous.^copy2.z2', 'z_2', r'(2)\prime'),
+                               ('^previous.^copy2.y1', 'y_1', r'(2)\prime'),
+                               ('^previous.y2', 'y_2', r'\prime')):
+        names[spelled] = f'{body}^{{{sup}}}'
+        names[f'^start.{spelled}'] = f'{body}^{{{sup + "," if sup.startswith("(") else sup}(0)}}'
+    return names
+
+
+ALC_NAMES = _alc_copies()
+'''How ALC's drawing writes its copies (`Run.names`): as Tosserams et al. do, and without the
+hat the other plans give a subproblem's copy, which over `z` (`ẑ`, a glyph Latin Modern does
+not carry) draws nothing.'''
+
+
 NAMES = {
     'opt': r'\text{Opt}', 'subproblem_1': r'\text{Opt}_1', 'subproblem_2': r'\text{Opt}_2',
     '^require.G1': r'g_1 \,\leq\, 0', '^require.G2': r'g_2 \,\leq\, 0',
@@ -215,6 +247,8 @@ NAMES = {
     'bounds.z2': r'0 \,\leq\, z_2 \,\leq\, z_2^U',
     'bounds.x1': r'0 \,\leq\, x_1 \,\leq\, x_1^U',
     'mda': r'\text{FP}', '^closure.D1': r'\text{FP}', 'top': r'\text{FP}',
+    'multipliers': r'\text{FP}_v', 'multiplier_update': r'v + 2 w^2 c',
+    '^multiplier.c': 'v', '^start.^multiplier.c': r'v^{(0)}', '^updated.^multiplier.c': r'v^{+}',
     'inconsistency_1': 'J_1', 'inconsistency_2': 'J_2',
     'penalty_1': r'\Phi_1', 'penalty_2': r'\Phi_2', 'penalty_sum': r'\Sigma\Phi',
     'penalty_system': r'\Sigma\Phi',
@@ -287,6 +321,31 @@ def l1_penalty_with_barrier(w, mu, term, *quads):
            - mu * sum(log(p) + log(m) for p, m in zip(plus, minus)))
     return (phi, term + phi,
             *((ai - bi) - (p - m) for ai, bi, p, m in zip(a, b, plus, minus)))
+
+
+def consistencies(*pairs):
+    '''The vector `c` of the consistencies `a − b` over `a1, b1, a2, b2, …`.'''
+    return jnp.stack([a - b for a, b in zip(pairs[::2], pairs[1::2])])
+
+
+def augmented_lagrangian(w, v, *pairs):
+    '''`vᵀc + ‖w ∘ c‖²` on the consistencies `c = a − b` over `a1, b1, a2, b2, …`: the
+    augmented Lagrangian penalty, `v` the vector of multiplier estimates, one weight `w` for
+    all (Tosserams et al. 2008, Eq. 18).'''
+    c = consistencies(*pairs)
+    return v @ c + w**2 * c @ c
+
+
+def augmented_objective(w, term, v, *pairs):
+    '''A subproblem's objective `term + φ`, `φ` its augmented Lagrangian penalty (ALC,
+    Eq. 20).'''
+    return term + augmented_lagrangian(w, v, *pairs)
+
+
+def multiplier_update(w, v, *pairs):
+    '''The multiplier estimates updated by the method of multipliers, `v + 2 w² c`
+    (Tosserams et al. 2008, Eq. 24).'''
+    return v + 2 * w**2 * consistencies(*pairs)
 
 
 def qsd_margins(g, term, budget, x, s):
@@ -388,7 +447,7 @@ def run_staged(model: cx.Declared, *, starts=None, inputs=None, stages=(),
     for stage in stages or ({},):
         out = run_once(model, state, starts, {**(inputs or {}), **stage}, **solvers)
         state  = {name: float(out[name]) for name in START}
-        starts = {u: float(out[u]) for u in starts}
+        starts = {u: jnp.asarray(out[u]) for u in starts}    # a vector unknown, ALC's `v`
     answer = {name: float(out[name]) for name in OPTIMUM if name != 'f'}
     terms_only = F_NODE not in model.graph
     answer['f'] = float(out['f1']) + float(out['f2']) if terms_only else float(out['f'])

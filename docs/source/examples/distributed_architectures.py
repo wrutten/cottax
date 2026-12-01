@@ -1,12 +1,14 @@
 '''
-The MDO architectures of Martins & Lambe (2013) that solve the original problem, each as a plan
-on Sellar: a function of the declared base (`sellar_helpers.sellar()`), returning it with the
+The MDO architectures of Martins & Lambe (2013) that solve the original problem, and the
+augmented Lagrangian coordination (ALC) of Tosserams et al. (2008), each as a plan on Sellar: a
+function of the declared base (`sellar_helpers.sellar()`), returning it with the
 architecture's ops applied, cottax's own and nothing else. `RUNS` says how each is run and how
 close it must come to the literature's optimum; `distributed_architectures_i.ipynb` runs them.
 
 SAND and IDF are cottax's presets under the Jacobi rule, MDF under its default, Gauss-Seidel.
-Every other plan is written out against Martins & Lambe's equations and figure. MDOIS is no
-plan: it needs no shared design variable, and Sellar shares `z`.
+Every other plan is written out against Martins & Lambe's equations and figure, ALC against
+Tosserams et al.'s. MDOIS is no plan: it needs no shared design variable, and Sellar shares
+`z`.
 
 A distributed plan is a recipe of graph operations, applied one at a time and none composed of
 others: `Cut`, `Undetermine`, `Determine`, `Rename`, `Delete`, `Insert` of one node, `Combine`,
@@ -38,6 +40,8 @@ What the plans stand in for, until cottax ships it:
 
 import dataclasses
 
+import jax.numpy as jnp
+
 import cottax.assemblies.jax as cx
 from cottax.assemblies.jax import flat
 from cottax.core import ConditionalNode
@@ -46,13 +50,14 @@ from cottax.core.maths.plan import Combine, Cut, Delete, Insert, Nest, Rename
 from cottax.relational import Determine, Undetermine
 
 from sellar_helpers import (
-    BOUND_NODES, CONSISTENCY, D1_NODE, D2_NODE, F1_NODE, F2_NODE, F_NODE, G1_NODE, G2_NODE,
-    SUBPROBLEM_1, SUBPROBLEM_2, SYSTEM,
+    ALC_NAMES, BOUND_NODES, CONSISTENCY, D1_NODE, D2_NODE, F1_NODE, F2_NODE, F_NODE,
+    G1_NODE, G2_NODE, SUBPROBLEM_1, SUBPROBLEM_2, SYSTEM,
     Budget, Copy1, Copy2, ElasticMinus, ElasticPlus, ElasticResidual, Inconsistency, Loosened,
-    Margin, Penalty, Response, SubproblemObjective, Weight,
-    add, barrier, f, f1, f2, function_node, g1, l1_penalty_with_barrier, multiply, penalty,
-    penalty_and_objective, place, qsd_margins, run_staged, squared_distance, weight, x1,
-    x1_hat, xdsm, y1, y1_hat, y2, y2_hat, z1, z1_copy1, z1_copy2, z2, z2_copy1, z2_copy2,
+    Margin, Multiplier, Penalty, Previous, Response, SubproblemObjective, Updated, Weight,
+    add, augmented_objective, barrier, f, f1, f2, function_node, g1, l1_penalty_with_barrier,
+    multiplier_update, multiply, penalty, penalty_and_objective, place, qsd_margins,
+    run_staged, squared_distance, weight, x1, x1_hat, xdsm, y1, y1_hat, y2, y2_hat, z1,
+    z1_copy1, z1_copy2, z2, z2_copy1, z2_copy2,
 )
 
 
@@ -285,6 +290,82 @@ def atc(base):
             + Nest(SYSTEM, top) + Nest(SUBPROBLEM_1, top) + Nest(SUBPROBLEM_2, top))
 
 
+# ---------------------------------------------------------------- ALC (Tosserams et al. 2008, Eqs. 17-20, 24)
+#
+# Augmented Lagrangian coordination, distributed variant (Section 4), the objective as terms.
+# No master problem: the linking variables `z1, z2, y1, y2` are copied at each subsystem that
+# depends on them, and the copies of the two subsystems are held equal to each other,
+# `c_12 = y^(1) − y^(2)` (Eq. 13). Subsystem 1 keeps the originals of `z` and its response
+# `y1` and owns a copy `y2^(1)` of its input; subsystem 2 owns its copies `z^(2)` and `y1^(2)`
+# of its input, and keeps its response `y2`. Each subproblem owns its linking variables and
+# local ones, minimises its objective term plus the augmented Lagrangian penalty
+# `φ = vᵀc + ‖w ∘ c‖²` on every consistency its variables enter (all four here, Eq. 20), and
+# holds its own constraint and bounds. Sellar has no `f0`, `g0`, `h0`, so nothing else is
+# relaxed. The decomposed problem is solved by Section 5's two loops, both in the graph:
+#
+# - inner, block coordinate descent (nonlinear Gauss-Seidel): a fixed point over the two
+#   subproblems, owning copies of what subproblem 1 reads of subproblem 2, so that each pass
+#   solves subproblem 1 and then subproblem 2 with subproblem 1's fresh answer;
+# - outer, the method of multipliers (Eq. 24): a fixed point owning the vector `v` of
+#   multiplier estimates, one per consistency, holding `v = v⁺` where `v⁺ = v + 2 w² c` at the
+#   inner loop's answer, the inner loop nested in it. Its Picard iteration is that update.
+#
+# The weight `w` is an input, fixed: Eq. 25 raises it only when `c` does not fall fast enough,
+# which needs the previous outer iteration's `c`, and the method of multipliers converges for a
+# fixed weight large enough.
+
+def alc(base):
+    v = Multiplier()(place('c'))
+    y2_copy1, y1_copy2 = Copy1()(y2), Copy2()(y1)
+    # c_12, each consistency as subsystem 1's value against subsystem 2's, in `v`'s order
+    pairs = ((z1, z1_copy2), (z2, z2_copy2), (y1, y1_copy2), (y2_copy1, y2))
+    priced = (v, *(p for pair in pairs for p in pair))
+    objective_1, objective_2 = (SubproblemObjective()(place(at))
+                                for at in ('subproblem_1', 'subproblem_2'))
+    penalties = (flat.node('penalty_1'), flat.node('penalty_2'))
+    top, multipliers = flat.node('top'), flat.node('multipliers')
+    # what subproblem 1 reads of subproblem 2: the alternating loop's copies
+    of_2 = tuple(b for _, b in pairs)
+    return (base
+            # 1. each subsystem reads its own copy of each linking variable it does not keep:
+            #    D1 its copy of y2, D2 and F2 their copies of z and of y1; the declared
+            #    optimiser determines nothing, and goes, as does the sum of the objective terms
+            #    it minimised: there is no master problem
+            + Cut(y2, (D1_NODE,), Copy1())
+            + Cut(y1, (D2_NODE,), Copy2())
+            + Cut(z1, (D2_NODE,), Copy2()) + Cut(z2, (D2_NODE, F2_NODE), Copy2())
+            + Undetermine(SYSTEM)
+            + Delete((SYSTEM, F_NODE))
+            # 2. each subproblem and its objective with its penalty, then the multipliers'
+            #    update; each requirement into the problem owning its variables
+            + insert(SUBPROBLEM_1, condition(objectives=(cx.Objective(objective_1, cx.Min),)))
+            + insert(penalties[0], function_node(
+                augmented_objective, (weight, f1, *priced), (objective_1,)))
+            + insert(SUBPROBLEM_2, condition(objectives=(cx.Objective(objective_2, cx.Min),)))
+            + insert(penalties[1], function_node(
+                augmented_objective, (weight, f2, *priced), (objective_2,)))
+            + insert(flat.node('multiplier_update'), function_node(
+                multiplier_update, (weight, *priced), (Updated()(v),)))
+            + combine(SUBPROBLEM_1, G1_NODE, BOUND_NODES['z1'], BOUND_NODES['z2'],
+                      BOUND_NODES['x1'])
+            + combine(SUBPROBLEM_2, G2_NODE)
+            # 3. the subproblems; the inner loop over them: subproblem 1's reads of subproblem
+            #    2's values cut, the fixed point owning the copies, both nested in it; then the
+            #    outer loop over the multipliers, the inner one nested in it
+            + Determine(SUBPROBLEM_1, (z1, z2, x1, y2_copy1))
+            + Determine(SUBPROBLEM_2, (z1_copy2, z2_copy2, y1_copy2))
+            + Cut(z1_copy2, (penalties[0],), Previous())
+            + Cut(z2_copy2, (penalties[0],), Previous())
+            + Cut(y1_copy2, (penalties[0],), Previous())
+            + Cut(y2, (penalties[0],), Previous())
+            + insert(top, condition(tuple(cx.Relation(Previous()(b), b, cx.Eq) for b in of_2)))
+            + Determine(top, tuple(Previous()(b) for b in of_2))
+            + Nest(SUBPROBLEM_1, top) + Nest(SUBPROBLEM_2, top)
+            + insert(multipliers, condition((cx.Relation(v, Updated()(v), cx.Eq),)))
+            + Determine(multipliers, (v,))
+            + Nest(top, multipliers))
+
+
 # ---------------------------------------------------------------- QSD (Eqs. 23-24, Fig. 16)
 #
 # Quasi-separable decomposition, the objective as terms, `D1` its only discipline: `D2` has no
@@ -453,6 +534,14 @@ BARRIERS = tuple({barrier: mu} for mu in (1.0, 1e-1, 1e-2, 1e-3, 1e-4, 1e-6))
 ELASTIC_STARTS = {v: 1.0 for d in ('D1', 'D2') for k in range(3)
                   for v in (ElasticPlus()(place(f'{d}_{k}')), ElasticMinus()(place(f'{d}_{k}')))}
 
+_ALC_COPIES = {z1_copy2: 5.0, z2_copy2: 2.0, Copy2()(y1): 1.0, Copy1()(y2): 1.0}
+ALC_STARTS = {**_ALC_COPIES,
+              **{Previous()(c): s for c, s in _ALC_COPIES.items() if c != Copy1()(y2)},
+              Previous()(y2): 1.0,
+              Multiplier()(place('c')): jnp.zeros(4)}
+'''ALC's subsystem copies at `START`'s values, the alternating loop's copies at the values they
+copy, and the multipliers at zero, as Tosserams et al. (2008, Section 5.3) start them.'''
+
 
 RUNS = {
     'SAND':       Run(),
@@ -466,7 +555,9 @@ RUNS = {
                       stages=BARRIERS),
     'ATC':        Run(False, {**COPIES_OF_Z, cx.Copy()(y1_hat): 1.0, cx.Copy()(y2_hat): 1.0},
                       tol=1e-3, stages=WEIGHTS),
-    'QSD':        Run(True, {Budget()(place('D1')): 4.0, Margin()(place('D1')): 0.0},
+    'ALC':        Run(False, ALC_STARTS, {weight: 1.0}, names=ALC_NAMES,
+                      note='weight fixed at 1; the multipliers are updated in the graph'),
+    'QSD':       Run(True, {Budget()(place('D1')): 4.0, Margin()(place('D1')): 0.0},
                       tol=1e-3, system_strict=False,
                       names={'^subproblemobjective.opt': r'f_2 + b_1',
                              '^subproblemobjective.subproblem_1': r'-s_1'},
