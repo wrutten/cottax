@@ -21,6 +21,7 @@ from cottax.core.conditional.driver import NotNamed, RoleMissing
 from cottax.core.conditional.node import NotAccepted
 from cottax.relational.contracts import (
     ConstrainedMinimisation, FixedPointIteration, Minimisation, RootFinding, Scales,
+    WeightedMinimisation, Weights,
 )
 from cottax.ode.contracts import Integration, Times, Trajectory
 from cottax.consumers.execution.interface import DriverImplementation
@@ -64,6 +65,7 @@ ACCEPTED = {
     FixedPointIteration:     {'fixed point'},
     Minimisation:            {'minimise'},
     ConstrainedMinimisation: {'minimise', 'constrained'},
+    WeightedMinimisation:    {'two objectives'},
 }
 
 
@@ -149,14 +151,25 @@ def test_a_family_is_a_class_never_a_value():
 
 def test_the_families_declare_what_they_take_and_offer():
     '''Every family requires a `Start` and lists `Steps` as optional; a constrained
-    minimisation `Scales` too. Nothing is a flag: an optional role is asked for by placing it.'''
+    minimisation `Scales` too, and a weighted one requires the `Weights` as well. Nothing is a
+    flag: an optional role is asked for by placing it.'''
     assert [(f.requires, f.optional) for f in ACCEPTED] == [
         ((Start,), (Steps,)), ((Start,), (Steps,)), ((Start,), (Steps,)),
-        ((Start,), (Scales, Steps)),
+        ((Start,), (Scales, Steps)), ((Start, Weights), (Scales, Steps)),
     ]
-    assert [DriverChoice(f, (Steps,)).roles for f in ACCEPTED] == [(Start, Steps)] * 4
+    assert [DriverChoice(f, (Steps,)).roles for f in ACCEPTED] == \
+           [(Start, Steps)] * 4 + [(Start, Weights, Steps)]
     assert DriverChoice(Integration, ()).roles == () and DriverChoice(Integration, (Trajectory,)).roles == (Trajectory, Times)
     assert Integration.optional == Integration.roles() == (Trajectory, Times)
+
+
+def test_the_weights_are_one_vector_per_condition_which_a_weighted_minimisation_requires():
+    '''A single-objective algorithm on several objectives cannot run without the weights that
+    sum them, so the weighted family requires them, scaled or not.'''
+    assert issubclass(Weights, PerCondition) and Weights.side is Side.IN
+    assert Weights.index(TWO) == (ConditionItself,)
+    assert DriverChoice(WeightedMinimisation, (Scales,)).roles == (Start, Weights, Scales)
+    assert refusals(WeightedMinimisation, WeighsTwo(), TWO) == []
 
 
 @pytest.mark.parametrize('body, match', [
@@ -206,6 +219,14 @@ class Finds(DriverImplementation):
 class Minimises(DriverImplementation):
     '''Constrained minimisation, supporting none of its optional roles.'''
     family = ConstrainedMinimisation
+
+    def __call__(self, posed, context, data):
+        raise NotImplementedError
+
+
+class WeighsTwo(DriverImplementation):
+    '''Weighted minimisation, supporting none of its optional roles.'''
+    family = WeightedMinimisation
 
     def __call__(self, posed, context, data):
         raise NotImplementedError

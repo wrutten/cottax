@@ -25,3 +25,7 @@ class Target(Mint):
 
 class Scales(Mint):
     '''Where a driver reads a problem's `Scaling`: `^scales.<the problem>`.'''
+
+
+class Weights(Mint):
+    '''Where a driver reads a problem's objective weights: `^weights.<the problem>`.'''

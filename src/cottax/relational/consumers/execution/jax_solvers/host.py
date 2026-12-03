@@ -21,22 +21,24 @@ from .....core.conditional import Start
 from .....core.conditional import Role
 from .....core.frozen import AbstractClassVar
 from .....relational import Scaling
-from .....relational.contracts import Scales
+from .....relational.contracts import Scales, Weights
 from .....consumers.execution.interface import DriverImplementation
 from .....consumers.execution.interface_types import ByRole, Context, Posed, Unknowns
-from .canonical_nlp import Canonical, scaled, scaled_unknowns, unscaled_unknowns
+from .canonical_nlp import Canonical, scaled, scaled_unknowns, unscaled_unknowns, weighted
 
 
 @eqx.filter_jit
-def _values(posed: Posed, unravel: Callable, context: Context, scaling: Scaling, y: jax.Array
-            ) -> tuple[Canonical, jax.Array]:
+def _values(posed: Posed, unravel: Callable, context: Context, scaling: Scaling, weights: Any,
+            y: jax.Array) -> tuple[Canonical, jax.Array]:
     '''The groups at `y`, each one vector, and the box parallel to `y` as `(2, n)`: lower then
-    upper, `-inf` / `inf` where unbounded, all read in `scaling`, which `y` is in too. One walk
-    of the model for both.'''
+    upper, `-inf` / `inf` where unbounded, all read in `scaling`, which `y` is in too, the
+    objectives summed by `weights` where there are any. One walk of the model for both.'''
     solved   = unravel(y)
     unknowns = unscaled_unknowns(posed.condition, solved, scaling)
     form, (lower, upper) = scaled(posed.condition, unknowns, posed.conditions(unknowns, context),
                                   scaling)
+    if weights is not None:
+        form = weighted(form, weights)
     over = lambda bounds, free: ravel_pytree(tuple(
         jnp.full(jnp.shape(u), free) if b is None else b
         for b, u in zip(bounds, solved, strict=True)))[0]
@@ -46,10 +48,11 @@ def _values(posed: Posed, unravel: Callable, context: Context, scaling: Scaling,
 
 @eqx.filter_jit
 def _jacobian(transform: Callable, posed: Posed, unravel: Callable, context: Context,
-              scaling: Scaling, y: jax.Array) -> tuple[Canonical, jax.Array, jax.Array]:
+              scaling: Scaling, weights: Any, y: jax.Array
+              ) -> tuple[Canonical, jax.Array, jax.Array]:
     '''`_values` and one Jacobian row per entry of the groups, in order, off one trace.'''
     def vector(y: jax.Array) -> tuple[jax.Array, tuple[Canonical, jax.Array]]:
-        groups, limits = _values(posed, unravel, context, scaling, y)
+        groups, limits = _values(posed, unravel, context, scaling, weights, y)
         return jnp.concatenate(groups), (groups, limits)
 
     jacobian, (groups, limits) = transform(vector, has_aux=True)(y)
@@ -136,7 +139,8 @@ class HostMinimiser(DriverImplementation):
                 return y, {Steps: steps}
 
     Only what the driver asks comes back. Given `Scales` the solver sees
-    everything read in that `Scaling`.
+    everything read in that `Scaling`; given `Weights`, one objective, the objectives' sum by
+    those weights.
 
     A value of the context that is no array, a Python scalar among them, is compile-time: a model
     may branch on it, and another value compiles again. Declaring a value does not convert it,
@@ -167,28 +171,33 @@ class HostMinimiser(DriverImplementation):
     def __call__[V: Place](self, posed: Posed[V], context: Context,
                            data: ByRole) -> tuple[Unknowns, ByRole]:
         (scaling,) = data.get(Scales, (Scaling(),))
+        (weights,) = data.get(Weights, (None,))
         start, unravel = ravel_pytree(scaled_unknowns(posed.condition, tuple(data[Start]), scaling))
+        weights = None if weights is None else jnp.asarray(weights, start.dtype)
         magnitudes, _ = ravel_pytree(unscaled_unknowns(posed.condition, unravel(jnp.ones_like(start)),
                                                        scaling))
         arrays, fixed = eqx.partition(context, eqx.is_array)
-        traced = any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves((arrays, scaling, start)))
+        traced = any(isinstance(leaf, jax.core.Tracer)
+                     for leaf in jax.tree.leaves((arrays, scaling, weights, start)))
 
         def program(name: str, fn: Callable, *static: Any) -> Callable:
             if not traced:
                 return functools.partial(fn, *static)
-            return (_compiled(fn, static, fixed, (arrays, scaling, start)) if name in self.asks
-                    else functools.partial(_not_asked, name))
+            return (_compiled(fn, static, fixed, (arrays, scaling, weights, start))
+                    if name in self.asks else functools.partial(_not_asked, name))
 
         values    = program('values', _values, posed, unravel)
         jacobians = program('jacobians', _jacobian, self.jacobian, posed, unravel)
         dtypes    = {role: jax.dtypes.canonicalize_dtype(dtype) for role, dtype in self.reported.items()}
         device    = jax.devices()[0]    # asked here: in the callback it is the CPU
 
-        def host(arrays: Any, scaling: Scaling, start: Any, magnitudes: Any) -> tuple[np.ndarray, ...]:
+        def host(arrays: Any, scaling: Scaling, weights: Any, start: Any, magnitudes: Any
+                 ) -> tuple[np.ndarray, ...]:
             '''One solve: `y` in the start's dtype, then each of `reported` in its own, the model
             evaluated on `device`.'''
             context, scaling = eqx.combine(jax.device_put(arrays, device), fixed), jax.device_put(scaling, device)
-            at = lambda program: lambda y: program(context, scaling,
+            weights = jax.device_put(weights, device)
+            at = lambda program: lambda y: program(context, scaling, weights,
                                                    jax.device_put(np.asarray(y, start.dtype), device))
             y, reports = self.minimise(HostProblem(at(values), at(jacobians), start, np.asarray(magnitudes),
                                                    'jacobians' in self.asks))
@@ -199,9 +208,9 @@ class HostMinimiser(DriverImplementation):
             answer, *reports = jax.pure_callback(
                 host, (jax.ShapeDtypeStruct(start.shape, start.dtype),
                        *(jax.ShapeDtypeStruct((), dtype) for dtype in dtypes.values())),
-                arrays, scaling, start, magnitudes, vmap_method='sequential')
+                arrays, scaling, weights, start, magnitudes, vmap_method='sequential')
         else:
-            answer, *reports = map(jnp.asarray, host(arrays, scaling, start, magnitudes))
+            answer, *reports = map(jnp.asarray, host(arrays, scaling, weights, start, magnitudes))
         reported = dict(zip(dtypes, reports, strict=True))
         return (unscaled_unknowns(posed.condition, tuple(unravel(answer)), scaling),
                 {role: (reported[role],) for role in posed.reports})

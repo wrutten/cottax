@@ -1,6 +1,7 @@
 '''
 `scipy.optimize.minimize` as a `HostMinimiser`, by any method, refusing a problem it would not
-honour: scipy itself only warns of what it drops, and answers without it.
+honour: scipy itself only warns of what it drops, and answers without it. `ScipyMinimize`
+answers one objective; `WeightedScipyMinimize` several, as their sum by the problem's weights.
 '''
 
 from collections.abc import Callable, Iterator
@@ -14,7 +15,7 @@ from .....core import Violation, first
 from .....core.conditional import Steps
 from .....core.frozen import choice
 from .....relational import RelationalCondition, programme
-from .....relational.contracts import ConstrainedMinimisation, Scales
+from .....relational.contracts import ConstrainedMinimisation, Scales, WeightedMinimisation
 from .....consumers.execution.interface import DriverImplementation
 from .....consumers.execution.interface_types import ByRole, Context, Posed, Unknowns
 from .host import HostMinimiser, HostProblem
@@ -62,8 +63,7 @@ def check_method(method: str, condition: RelationalCondition) -> Iterator[Violat
             yield MethodDropsIt(method, name, len(stated))
 
 
-@choice(DriverImplementation)
-class ScipyMinimize(HostMinimiser):
+class ScipyMinimizer(HostMinimiser):
     '''`scipy.optimize.minimize` by `method`, one of `METHODS`: the equalities as `eq`, the
     inequalities negated as `ineq`, the box as `bounds`, and a Jacobian only where the method
     takes one. Given `Scales`, scipy sees everything read in that `Scaling`,
@@ -74,7 +74,6 @@ class ScipyMinimize(HostMinimiser):
     interior point: `tol` ends it on a barrier still in force, inside an active inequality or
     bound, by about 4e-4 at `tol=1e-8` on a unit problem and 1.6e-5 at `1e-12`.'''
 
-    family   = ConstrainedMinimisation
     reported = {Steps: int}
     supports = (Scales, *reported)
 
@@ -111,6 +110,19 @@ class ScipyMinimize(HostMinimiser):
         if self.strict and not result.success:
             raise RuntimeError(f'{self.method} did not converge: {result.message}')
         return result.x, {Steps: result.get('nit', result.nfev)}
+
+
+@choice(DriverImplementation)
+class ScipyMinimize(ScipyMinimizer):
+    '''`ScipyMinimizer` on one objective, with or without relations.'''
+    family = ConstrainedMinimisation
+
+
+@choice(DriverImplementation)
+class WeightedScipyMinimize(ScipyMinimizer):
+    '''`ScipyMinimizer` on several objectives: their sum by the problem's `Weights` minimised as
+    its one objective -- a point of the front those weights pick, not the front.'''
+    family = WeightedMinimisation
 
 
 # ----------------------------------------------------------------- violation finals

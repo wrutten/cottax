@@ -1,14 +1,22 @@
 '''
 Driver families: `RootFinding`, `FixedPointIteration`, `Minimisation`,
-`ConstrainedMinimisation`, each from a `Start`, each offering `Steps` -- asked for by placing it.
+`ConstrainedMinimisation`, `WeightedMinimisation`, each from a `Start`, each offering `Steps` --
+asked for by placing it.
 '''
 
 from ..core.conditional import DriverFamily, PerCondition, Side, Start, Steps
-from .classification import is_equalities, is_fixed_point, is_optimise, is_unconstrained_optimise
+from .classification import (is_equalities, is_fixed_point, is_multi_objective, is_optimise,
+                             is_unconstrained_optimise)
 
 
 class Scales(PerCondition):
     '''A problem's one `Scaling`.'''
+    side = Side.IN
+
+
+class Weights(PerCondition):
+    '''A problem's objective weights: one vector, an entry per objective in the order the
+    condition holds them, by which a driver minimising one objective minimises their sum.'''
     side = Side.IN
 
 
@@ -47,3 +55,13 @@ class ConstrainedMinimisation(DriverFamily):
     they do not.'''
     accepts = staticmethod(is_optimise)
     requires, optional = (Start,), (Scales, Steps)
+
+
+class WeightedMinimisation(DriverFamily):
+    '''Answers several objectives, with or without relations to respect, by minimising their
+    sum weighted by `Weights`: a single-objective algorithm on a multi-objective condition,
+    which therefore cannot run without the weights. From a `Start` and the `Weights`, scaled
+    where given `Scales` (each objective scaled before the weights sum them), offering `Steps`.
+    A driver answering several objectives itself is another family.'''
+    accepts = staticmethod(is_multi_objective)
+    requires, optional = (Start, Weights), (Scales, Steps)
