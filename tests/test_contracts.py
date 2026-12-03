@@ -51,9 +51,13 @@ ROOT_FIND   = RelationalCondition((Relation(R, None, Eq),), (), (U,), ())
 FIXED_POINT = RelationalCondition((Relation(U, G, Eq), Relation(V, G, Eq)), (), (U, V), ())
 MINIMISE    = RelationalCondition((), (Objective(F, Min),), (U,), ())
 CONSTRAINED = RelationalCondition((Relation(C, None, Le),), (Objective(F, Min),), (U, V), ())
+TWO         = RelationalCondition((Relation(C, None, Le),),
+                                  (Objective(F, Min), Objective(G, Min)), (U, V), ())
+'''Two objectives: a multi-objective optimisation, which no single-objective level takes
+for its own.'''
 
 SHAPES = {'root find': ROOT_FIND, 'fixed point': FIXED_POINT,
-          'minimise': MINIMISE, 'constrained': CONSTRAINED}
+          'minimise': MINIMISE, 'constrained': CONSTRAINED, 'two objectives': TWO}
 
 ACCEPTED = {
     RootFinding:             {'root find', 'fixed point'},

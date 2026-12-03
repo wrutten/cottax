@@ -4,14 +4,14 @@ how the names its vocabulary mints are written (`MintDrawing`).'''
 from ...core.frozen import answers
 from ...consumers.visualization.interface import MintDrawing, NodeDrawing
 from ...consumers.visualization.interface_types import Around, Drawn, Kind, Slot, Text
-from ..classification import (fixed_point_shaped, is_feasibility, is_fixed_point, is_optimise,
-                              is_root_find)
+from ..classification import (fixed_point_shaped, is_feasibility, is_fixed_point,
+                              is_multi_objective, is_optimise, is_root_find)
 from ..mints import Cond
 from ..relational_condition import Eq, Le, Max, Min, RelationalCondition
 
 
 OPTIMISE    = Kind('optimise', 'optimise',
-                   'one objective, minimised subject to the relations', True,
+                   'objectives minimised subject to the relations: one, or several', True,
                    ('#dbcfec', '#77609a'))
 ROOT_FIND   = Kind('root-find', 'root-find (r = 0)',
                    'every relation vanishes, one per unknown: r(u) = 0', False,
@@ -45,14 +45,16 @@ AT_MOST, AT_MOST_OWN, OWN_AT_MOST = (Text(' ≤ ', r' \leq '), Text('≤ ', r'\l
 def kind_of(node: RelationalCondition) -> Kind | None:
     '''
     The category `node` draws under: a problem's by its shape, a requirement's the one it
-    would take with its left sides as unknowns; `None` for none (two objectives).
+    would take with its left sides as unknowns; `None` for none. Several objectives draw as
+    one: an optimisation, whose driver says how it answers them.
     '''
     if node.unknowns:
-        return (OPTIMISE if is_optimise(node) else FIXED_POINT if is_fixed_point(node)
+        return (OPTIMISE if is_optimise(node) or is_multi_objective(node)
+                else FIXED_POINT if is_fixed_point(node)
                 else ROOT_FIND if is_root_find(node) else FEASIBILITY if is_feasibility(node)
                 else None)
     if node.objectives:
-        return OPTIMISE if len(node.objectives) == 1 else None
+        return OPTIMISE
     if not node.relations:
         return None
     if any(r.op is not Eq for r in node.relations):

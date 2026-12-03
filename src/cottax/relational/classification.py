@@ -19,6 +19,14 @@ def is_optimise(node: object) -> bool:
     return _determines(node) and len(node.objectives) == 1
 
 
+def is_multi_objective(node: object) -> bool:
+    '''Two objectives or more, with or without relations: what a `Combine` of two
+    optimisations, or of an objective's terms, leaves. A level and a final at once, and
+    apart from `is_optimise`, so that a driver minimising one objective does not take it
+    for its own.'''
+    return _determines(node) and len(node.objectives) > 1
+
+
 def is_equalities(node: object) -> bool:
     '''No objective, every relation an equality. `is_fixed_point` / `is_root_find`.'''
     return (_determines(node) and not node.objectives and bool(node.relations)
