@@ -11,7 +11,7 @@ import pytest
 from jax.tree_util import DictKey, GetAttrKey, SequenceKey
 
 from cottax.core.maths.executable import ExecutableGraph
-from cottax.relational import Min, Objective
+from cottax.relational import Max, Min, Objective
 from cottax.core.maths.plan import Plan
 from cottax.core.frozen import OrderedMap
 from cottax.core.maths.plan import Nest
@@ -192,22 +192,41 @@ def test_a_problem_says_which_type_it_is_and_a_body_has_none(mdf, sellar):
 
 
 def test_a_problems_conditions_are_slotted_by_what_each_one_says():
-    """One slot per kind, in the order a driver is handed them: the objective, then the
+    """Without an objective, one slot per kind, in the order a driver is handed them: the
     relations as written -- against zero, bounded, and a two-sided one named for the side
-    the problem owns."""
+    the problem owns. An optimisation folds them into two: its objective, and its
+    constraints in that order under `s.t.`, whatever their kind."""
     hat_y2 = HAT(V('y2'))
-    g = graph_of(OrderedMap({
-        N('opt'): RelationalCondition(
-            (Relation(V('h'), None, Eq), Relation(V('g'), None, Le),
-             Relation(hat_y2, V('y2'), Eq)),
-            (Objective(V('f'), Min),), (V('z'), hat_y2), ()),
-        N('m')  : implemented(FunctionalNode((V('z'), hat_y2),
-                                       (V('f'), V('g'), V('h'), V('y2'))),
-                              lambda *a: None),
-    }))
-    assert xdsm_struct(g)['slots']['.opt'] == [
-        ('min', ['.f']), ('= 0', ['.h']), ('\u2264 0', ['.g']), ('= hat(.y2)', ['.y2']),
+    relations = (Relation(V('h'), None, Eq), Relation(V('g'), None, Le),
+                 Relation(hat_y2, V('y2'), Eq))
+    def graph(*objectives):
+        return graph_of(OrderedMap({
+            N('opt'): RelationalCondition(relations, objectives, (V('z'), hat_y2), ()),
+            N('m')  : implemented(FunctionalNode((V('z'), hat_y2),
+                                           (V('f'), V('g'), V('h'), V('y2'))),
+                                  lambda *a: None),
+        }))
+    assert xdsm_struct(graph())['slots']['.opt'] == [
+        ('= 0', ['.h']), ('\u2264 0', ['.g']), ('= hat(.y2)', ['.y2']),
     ]
+    assert xdsm_struct(graph(Objective(V('f'), Min)))['slots']['.opt'] == [
+        ('min', ['.f']), ('s.t.', ['.h', '.g', '.y2']),
+    ]
+
+
+def test_an_optimisation_is_slotted_in_a_column_of_objectives_and_one_of_constraints():
+    """Two objectives in one column under their sense -- `min/max` where they differ -- and
+    the constraints in one under `s.t.`, one kind of them or several."""
+    def slots(objectives, relations):
+        return xdsm_struct(graph_of(OrderedMap({
+            N('opt'): RelationalCondition(relations, objectives, (V('u'),), ()),
+            N('m')  : call(['u'], ['f', 'k', 'g']),
+        })))['slots']['.opt']
+    both = (Objective(V('f'), Min), Objective(V('k'), Min))
+    assert slots(both, (Relation(V('g'), None, Le),)) == [('min', ['.f', '.k']), ('s.t.', ['.g'])]
+    assert slots(both, ()) == [('min', ['.f', '.k'])]
+    assert slots(both, (Relation(V('g'), None, Eq),)) == [('min', ['.f', '.k']), ('s.t.', ['.g'])]
+    assert slots((Objective(V('f'), Min), Objective(V('k'), Max)), ())[0] == ('min/max', ['.f', '.k'])
 
 
 def test_an_inequality_between_two_places_is_slotted_as_one():
@@ -221,8 +240,15 @@ def test_an_inequality_between_two_places_is_slotted_as_one():
         N('m')  : call(['u'], ['f', 'g']),
     }))
     assert xdsm_struct(g)['slots']['.opt'] == [
-        ('min', ['.f']), ('\u2264 .u', ['.lo']), ('.u \u2264', ['.hi']),
-        ('.g \u2264 .g_max', ['.g', '.g_max']),
+        ('min', ['.f']), ('s.t.', ['.lo', '.hi', '.g', '.g_max']),
+    ]
+    feasibility = graph_of(OrderedMap({
+        N('opt'): RelationalCondition(g[N('opt')].condition.relations, (), (V('u'),),
+                                      (V('lo'), V('hi'), V('g_max'))),
+        N('m')  : call(['u'], ['f', 'g']),
+    }))
+    assert xdsm_struct(feasibility)['slots']['.opt'] == [
+        ('\u2264 .u', ['.lo']), ('.u \u2264', ['.hi']), ('.g \u2264 .g_max', ['.g', '.g_max']),
     ]
 
 

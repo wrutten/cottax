@@ -34,8 +34,11 @@ class CondDrawing(MintDrawing):
     latex = Around(r'\mathrm{R}({})')
 
 SLOT_TEXT = {Min: Text('min', r'\min'), Max: Text('max', r'\max'), '= 0': Text('= 0', '= 0'),
-             '≤ 0': Text('≤ 0', r'\leq 0'), '0 ≤': Text('0 ≤', r'0 \leq')}
-'''What labels a slot of each kind, plain and in LaTeX: an objective's by its sense.'''
+             '≤ 0': Text('≤ 0', r'\leq 0'), '0 ≤': Text('0 ≤', r'0 \leq'),
+             'both': Text('min/max', r'\min/\max'), 's.t.': Text('s.t.', r'\text{s.t.}')}
+'''What labels a slot of each kind, plain and in LaTeX: an objective's by its sense (`both`
+for an optimisation's objectives of either sense), and an optimisation's constraints,
+`s.t.`.'''
 
 EQUALS, EQUALS_OWN = Text(' = ', ' = '), Text('= ', '= ')
 AT_MOST, AT_MOST_OWN, OWN_AT_MOST = (Text(' ≤ ', r' \leq '), Text('≤ ', r'\leq '),
@@ -64,6 +67,30 @@ def kind_of(node: RelationalCondition) -> Kind | None:
 
 
 def slots_of(node: RelationalCondition) -> tuple[Slot, ...]:
+    '''
+    A condition node's reads by what each one says: an optimisation's in two columns, its
+    objectives' and its constraints' (`by_kind`, folded); any other condition's a column per
+    kind of relation (`by_kind`).
+
+    The objectives under their sense, `min` (`min/max` where they differ). The constraints
+    in one column, in `by_kind`'s order, under `s.t.`, of whatever kind: an optimiser's
+    driver takes every relation in one form, an equality and a consistency included --
+    drawn even where it reads nothing, as a relation between two of the problem's own
+    unknowns does.
+    '''
+    kinds = by_kind(node)
+    if not node.objectives:
+        return kinds
+    senses = {o.sense for o in node.objectives}
+    out = [Slot((SLOT_TEXT[senses.pop()] if len(senses) == 1 else SLOT_TEXT['both'],),
+                tuple(dict.fromkeys(o.place for o in node.objectives)))]
+    if constraints := kinds[len(node.objectives):]:
+        out.append(Slot((SLOT_TEXT['s.t.'],),
+                        tuple(dict.fromkeys(p for c in constraints for p in c.reads))))
+    return tuple(out)
+
+
+def by_kind(node: RelationalCondition) -> tuple[Slot, ...]:
     '''
     A condition node's reads by what each one says, in the order its driver is handed them:
     the objectives, then the relations against zero -- vanishing, bounded above, bounded

@@ -203,11 +203,14 @@ def test_the_bare_arrows_are_edges_too(closed):
 
 def test_a_relation_between_two_unknowns_is_slotted_as_written(closed):
     '''A problem owning a copy and its original holds `ŷ = y` between two of its own
-    unknowns: nothing to receive, so the slot says the relation.'''
+    unknowns: nothing to receive, so the slot says the relation -- and an optimisation's
+    constraints' column, `s.t.`, is drawn all the same, reading nothing.'''
     fp = closed[N('fp')].condition
-    both = RelationalCondition(fp.relations, (Objective(V('z'), Min),), (HAT(V('y2')), V('y2')), ())
-    g = graph_of(OrderedMap({N('z'): call([], ['z']), N('fp'): both}))
-    assert xdsm_struct(g)['slots']['.fp'][-1] == ('hat(.y2) = .y2', [])
+    def slots(*objectives):
+        held = RelationalCondition(fp.relations, objectives, (HAT(V('y2')), V('y2')), ())
+        return xdsm_struct(graph_of(OrderedMap({N('z'): call([], ['z']), N('fp'): held})))['slots']['.fp']
+    assert slots()[-1] == ('hat(.y2) = .y2', [])
+    assert slots(Objective(V('z'), Min))[-1] == ('s.t.', [])
 
 
 class Uncategorised(Condition):
