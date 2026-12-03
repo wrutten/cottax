@@ -1,6 +1,7 @@
 '''
 `scipy.optimize.minimize` as a `HostMinimiser`, by any method, refusing a problem it would not
-honour: scipy itself only warns of what it drops, and answers without it.
+honour: scipy itself only warns of what it drops, and answers without it. `ScipyMinimize`
+answers one objective; `WeightedScipyMinimize` several, as their sum by the problem's weights.
 '''
 
 from collections.abc import Callable, Iterator
@@ -12,9 +13,10 @@ from scipy.optimize import minimize
 
 from .....core import Violation, first
 from .....core.driven import Steps
+from .....core.driven import DriverContract
 from .....core.frozen import choice
 from .....relational import RelationalCondition, programme
-from .....relational.contracts import ConstrainedMinimiser
+from .....relational.contracts import ConstrainedMinimiser, WeightedMinimiser
 from .....consumers.execution.interface import DriverImplementation
 from .....consumers.execution.interface_types import ByRole, Context, Posed, Unknowns
 from .host import HostMinimiser, HostProblem
@@ -62,8 +64,7 @@ def check_method(method: str, condition: RelationalCondition) -> Iterator[Violat
             yield MethodDropsIt(method, name, len(stated))
 
 
-@choice(DriverImplementation)
-class ScipyMinimize(HostMinimiser[ConstrainedMinimiser]):
+class ScipyMinimizer[D: DriverContract](HostMinimiser[D]):
     '''`scipy.optimize.minimize` by `method`, one of `METHODS`: the equalities as `eq`, the
     inequalities negated as `ineq`, the box as `bounds`, and a Jacobian only where the method
     takes one. Under a contract taking `Scales`, scipy sees everything read in that `Scaling`,
@@ -110,6 +111,17 @@ class ScipyMinimize(HostMinimiser[ConstrainedMinimiser]):
         if self.strict and not result.success:
             raise RuntimeError(f'{self.method} did not converge: {result.message}')
         return result.x, {Steps: result.get('nit', result.nfev)}
+
+
+@choice(DriverImplementation)
+class ScipyMinimize(ScipyMinimizer[ConstrainedMinimiser]):
+    '''`ScipyMinimizer` on one objective, with or without relations.'''
+
+
+@choice(DriverImplementation)
+class WeightedScipyMinimize(ScipyMinimizer[WeightedMinimiser]):
+    '''`ScipyMinimizer` on several objectives: their sum by the problem's `Weights` minimised as
+    its one objective -- a point of the front those weights pick, not the front.'''
 
 
 # ----------------------------------------------------------------- violation finals

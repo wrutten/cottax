@@ -14,16 +14,17 @@ canonical_nlp                    (canonical, box, scaled: `relational.programme`
  \/                \/
 optimistix      scipy_minimize   (optimistix: Newton for a RootFinder, Picard for a
                                   FixedPointIterator, BFGS for a Minimiser;
-                                  scipy_minimize: ScipyMinimize for a ConstrainedMinimiser, and
+                                  scipy_minimize: ScipyMinimize for a ConstrainedMinimiser,
+                                  WeightedScipyMinimize for a WeightedMinimiser, and
                                   `METHODS`: what each method honours, refusing the rest)
 
 '''
 
 from .optimistix import BFGS, Newton, Picard
 from .host import HostMinimiser, HostProblem
-from .scipy_minimize import ScipyMinimize
+from .scipy_minimize import ScipyMinimize, WeightedScipyMinimize
 
 __all__ = [
     'Newton', 'Picard', 'BFGS',
-    'ScipyMinimize', 'HostMinimiser', 'HostProblem',
+    'ScipyMinimize', 'WeightedScipyMinimize', 'HostMinimiser', 'HostProblem',
 ]

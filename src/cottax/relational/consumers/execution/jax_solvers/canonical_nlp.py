@@ -1,6 +1,6 @@
 '''The arithmetic over a `Programme` at the values of a condition's reads: `canonical`,
 every objective minimised and every relation a residual, `box`, `scaled`, both read in a
-`Scaling`, and `next_values`.'''
+`Scaling`, `weighted`, several objectives as their weighted sum, and `next_values`.'''
 
 import functools
 import operator
@@ -96,6 +96,17 @@ def scaled[V: Place](condition: RelationalCondition[V], unknowns: tuple[Any, ...
                       tuple(map(over, form.equalities, equalities)),
                       tuple(map(over, form.inequalities, inequalities))),
             Box(side(limits.lower), side(limits.upper)))
+
+
+def weighted(form: Canonical, weights: Any) -> Canonical:
+    '''`form` with its objectives as one: their sum, each times its entry of `weights`, a
+    vector with an entry per objective in order. A count that differs is refused when traced:
+    a weight per objective is what makes the sum the problem the condition states.'''
+    weights = jnp.asarray(weights)
+    if jnp.shape(weights) != (len(form.objectives),):
+        raise ValueError(f'{len(form.objectives)} objectives take one weight each, in a vector of '
+                         f'shape ({len(form.objectives)},); given one of shape {jnp.shape(weights)}')
+    return form._replace(objectives=(sum(w * o for w, o in zip(weights, form.objectives)),))
 
 
 def _over(op: Callable, value: Any, scale: Any) -> Any:

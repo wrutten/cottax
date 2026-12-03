@@ -16,7 +16,8 @@ from cottax.core.driven.driver import NotAccepted
 from cottax.core.driven import Start, Steps
 from cottax.relational.contracts import (
     ConstrainedMinimisation, ConstrainedMinimiser, FixedPointIteration,
-    FixedPointIterator, Minimisation, Minimiser, RootFinder, RootFinding,
+    FixedPointIterator, Minimisation, Minimiser, RootFinder, RootFinding, Scales,
+    WeightedMinimisation, WeightedMinimiser, Weights,
 )
 from cottax.consumers.execution.interface import DriverImplementation
 from cottax.consumers.execution.run import check_implements_its_driver
@@ -47,7 +48,7 @@ CONSTRAINED = RelationalCondition((Relation(C, None, Le),), (Objective(F, Min),)
 TWO         = RelationalCondition((Relation(C, None, Le),),
                                   (Objective(F, Min), Objective(G, Min)), (U, V), ())
 '''Two objectives: a multi-objective optimisation, which no single-objective level takes
-for its own.'''
+for its own, and the weighted level does.'''
 
 SHAPES = {'root find': ROOT_FIND, 'fixed point': FIXED_POINT,
           'minimise': MINIMISE, 'constrained': CONSTRAINED, 'two objectives': TWO}
@@ -57,12 +58,14 @@ ACCEPTED = {
     FixedPointIterator:   {'fixed point'},
     Minimiser:            {'minimise'},
     ConstrainedMinimiser: {'minimise', 'constrained'},
+    WeightedMinimiser:    {'two objectives'},
 }
 
 EVERY = [RootFinding(steps=t) for t in (False, True)] + \
         [FixedPointIteration(steps=t) for t in (False, True)] + \
         [Minimisation(steps=t) for t in (False, True)] + \
-        [ConstrainedMinimisation(steps=t) for t in (False, True)]
+        [ConstrainedMinimisation(steps=t) for t in (False, True)] + \
+        [WeightedMinimisation(steps=t) for t in (False, True)]
 
 
 # ---------------------------------------------------------------- the roles
@@ -70,6 +73,15 @@ EVERY = [RootFinding(steps=t) for t in (False, True)] + \
 def test_the_shipped_roles_take_as_many_places_as_their_kind():
     assert [r.arity(FIXED_POINT) for r in (Start, Steps)] == [2, 1]
     assert issubclass(Start, PerUnknown) and issubclass(Steps, PerProblem)
+
+
+def test_the_weights_are_one_vector_per_problem_which_a_weighted_minimisation_must_take():
+    '''A single-objective algorithm on several objectives cannot run without the weights that
+    sum them, so every final of the weighted level takes them, scaled or not.'''
+    assert issubclass(Weights, PerProblem) and Weights.arity(TWO) == 1
+    assert WeightedMinimisation(steps=False).takes == (Start, Weights)
+    assert WeightedMinimisation(steps=False, scaled=True).takes == (Start, Weights, Scales)
+    assert refusals(WeightedMinimisation(steps=False), WeighsTwo(), TWO) == []
 
 
 # ---------------------------------------------------------------- the levels
@@ -104,7 +116,8 @@ def test_a_level_is_abstract_and_a_final_is_under_exactly_one_level():
 
 
 def test_every_flag_is_required():
-    for final in (RootFinding, FixedPointIteration, Minimisation, ConstrainedMinimisation):
+    for final in (RootFinding, FixedPointIteration, Minimisation, ConstrainedMinimisation,
+                  WeightedMinimisation):
         with pytest.raises(TypeError):
             final()
 
@@ -117,6 +130,7 @@ def test_the_flags_toggle_the_optional_roles():
         ((Start,), ()),       ((Start,), (Steps,)),
         ((Start,), ()),       ((Start,), (Steps,)),
         ((Start,), ()),       ((Start,), (Steps,)),
+        ((Start, Weights), ()), ((Start, Weights), (Steps,)),
     ]
 
 
@@ -162,6 +176,15 @@ class OnlyRootFinding(Gap[RootFinding]):
 class Minimises(DriverImplementation[ConstrainedMinimisation]):
     '''Needs a start, and reports nothing.'''
     needs    = frozenset({Start})
+    provides = frozenset()
+
+    def __call__(self, posed, context, data):
+        raise NotImplementedError
+
+
+class WeighsTwo(DriverImplementation[WeightedMinimiser]):
+    '''Needs a start and the weights, and reports nothing.'''
+    needs    = frozenset({Start, Weights})
     provides = frozenset()
 
     def __call__(self, posed, context, data):

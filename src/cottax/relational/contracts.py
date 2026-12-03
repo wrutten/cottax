@@ -1,19 +1,27 @@
 '''
 Driver contracts:
 
-1. Generic levels: `RootFinder`, `FixedPointIterator`, `Minimiser`, `ConstrainedMinimiser`.
-2. Finals over these levels with steps: `RootFinding`, `FixedPointIteration`, `Minimisation`, `ConstrainedMinimisation`.
+1. Generic levels: `RootFinder`, `FixedPointIterator`, `Minimiser`, `ConstrainedMinimiser`,
+   `WeightedMinimiser`.
+2. Finals over these levels with steps: `RootFinding`, `FixedPointIteration`, `Minimisation`,
+   `ConstrainedMinimisation`, `WeightedMinimisation`.
 3. `CONTRACTS`, the defaults: one of each final, without steps.
 '''
 
 from ..core import Place
 from ..core.driven import Start, Steps
 from ..core.driven import DriverContract, PerProblem, Role
-from .classification import is_equalities, is_fixed_point, is_optimise, is_unconstrained_optimise
+from .classification import (is_equalities, is_fixed_point, is_multi_objective, is_optimise,
+                             is_unconstrained_optimise)
 
 
 class Scales(PerProblem):
     '''A problem's one `Scaling`.'''
+
+
+class Weights(PerProblem):
+    '''A problem's objective weights: one vector, an entry per objective in the order the
+    condition holds them, by which a driver minimising one objective minimises their sum.'''
 
 
 # ---------------------------------------------------------------- the levels
@@ -45,6 +53,14 @@ class Minimiser[V: Place](DriverContract[V]):
 class ConstrainedMinimiser[V: Place](DriverContract[V]):
     '''Answers one objective, with or without relations to respect.'''
     accepts = staticmethod(is_optimise)
+
+
+class WeightedMinimiser[V: Place](DriverContract[V]):
+    '''Answers several objectives, with or without relations to respect, by minimising their
+    sum weighted by `Weights`: a single-objective algorithm on a multi-objective condition,
+    which therefore cannot run without the weights. A driver answering several objectives
+    itself is another level.'''
+    accepts = staticmethod(is_multi_objective)
 
 # ---------------------------------------------------------------- the generic finals
 
@@ -90,6 +106,20 @@ class ConstrainedMinimisation[V: Place](ConstrainedMinimiser[V]):
     def reports(self) -> tuple[type[Role], ...]: return (Steps,) if self.steps else ()
 
 
+class WeightedMinimisation[V: Place](WeightedMinimiser[V]):
+    '''From a `Start` and the `Weights`; `steps` reports `Steps`; `scaled` takes `Scales` too,
+    which scale each objective before the weights sum them.'''
+    steps   : bool
+    scaled  : bool = False
+
+    @property
+    def takes(self) -> tuple[type[Role], ...]:
+        return (Start, Weights, Scales) if self.scaled else (Start, Weights)
+    @property
+    def reports(self) -> tuple[type[Role], ...]: return (Steps,) if self.steps else ()
+
+
 CONTRACTS = (RootFinding(steps=False), FixedPointIteration(steps=False),
-             Minimisation(steps=False), ConstrainedMinimisation(steps=False))
+             Minimisation(steps=False), ConstrainedMinimisation(steps=False),
+             WeightedMinimisation(steps=False))
 '''The default contracts: an implementation answers a problem by the first one it implements.'''

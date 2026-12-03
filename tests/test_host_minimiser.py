@@ -21,7 +21,7 @@ import purposes
 from cottax.assemblies.jax import flat
 from cottax.consumers.execution import CallableGraph, run
 from cottax.consumers.execution.interface_types import Posed
-from cottax.core import FunctionalNode, GraphWithValues
+from cottax.core import ConditionalNode, FunctionalNode, GraphWithValues
 from cottax.core.driven import driven, Start, Steps, role_slots
 from cottax.core.driven import PerProblem, Role
 from cottax.core.frozen import OrderedMap
@@ -628,3 +628,57 @@ def test_a_million_read_in_its_scale_is_the_problem_in_units_of_one():
     plain = idf_answer(ScipyMinimize(), 1.0, scaled=False)
     assert plain == pytest.approx((1.0, 1.214889), abs=1e-5)
     assert idf_answer(ScipyMinimize(), 1e6, scaled=True) == pytest.approx(plain, abs=1e-5)
+
+
+# ---------------------------------------------------------------- several objectives, weighted
+
+def two_bowls(*relations):
+    '''`(x - 1)^2` and `(x - 3)^2`, each an objective of one condition: no point minimises
+    both, so the weights say which compromise is meant.'''
+    @flat.function('f1')
+    def near_one(x):
+        return (x - 1.0) ** 2
+
+    @flat.function('f2')
+    def near_three(x):
+        return (x - 3.0) ** 2
+
+    @flat.function('g')
+    def cap(x):
+        return x - 1.25
+
+    both = RelationalCondition(tuple(relations), (Objective(flat.place('f1'), Min),
+                                                  Objective(flat.place('f2'), Min)),
+                               (flat.place('x'),), ())
+    return cx.absolute.declare(near_one, near_three, cap, {'opt': ConditionalNode(both)})
+
+
+def test_a_single_objective_driver_answers_several_objectives_only_with_their_weights():
+    '''`drive` gives the two-objective problem the weighted contract, which takes `Weights`:
+    the minimum of their sum is where the weights put it, and the plain `ScipyMinimize`,
+    answering one objective, is no driver for it.'''
+    ran = two_bowls() + flat.drive(cx.WeightedScipyMinimize())
+    assert ran.graph[flat.node('opt')].driver.contract == cx.WeightedMinimisation(steps=False)
+    for weights, at in (((1.0, 1.0), 2.0), ((3.0, 1.0), 1.5), ((1.0, 0.0), 1.0)):
+        out = flat.run(ran, {cx.Start: {'x': 0.0}, cx.Weights: {'x': jnp.array(weights)}})
+        assert float(out['x']) == pytest.approx(at, abs=1e-6), weights
+    with pytest.raises(ValueError, match='no implementation given accepts'):
+        two_bowls() + flat.drive(cx.ScipyMinimize())
+
+
+def test_the_weighted_sum_respects_the_relations_and_wants_a_weight_per_objective():
+    ran = two_bowls(Relation(flat.place('g'), None, Le)) + flat.drive(cx.WeightedScipyMinimize())
+    out = flat.run(ran, {cx.Start: {'x': 0.0}, cx.Weights: {'x': jnp.array([1.0, 1.0])}})
+    assert float(out['x']) == pytest.approx(1.25, abs=1e-6)          # capped below 2
+    with pytest.raises(ValueError, match='take one weight each'):
+        flat.run(ran, {cx.Start: {'x': 0.0}, cx.Weights: {'x': jnp.array([1.0, 1.0, 1.0])}})
+
+
+def test_under_a_jit_the_weights_go_through_the_callback_as_data():
+    '''Traced, the weights are an argument of the compiled programs and of the callback, not
+    baked in: two weightings, one trace each, the answers as untraced.'''
+    ran = two_bowls() + flat.drive(cx.WeightedScipyMinimize())
+    solve_at = eqx.filter_jit(lambda w: flat.run(ran, {cx.Start: {'x': 0.0},
+                                                       cx.Weights: {'x': w}})['x'])
+    assert float(solve_at(jnp.array([1.0, 1.0]))) == pytest.approx(2.0, abs=1e-6)
+    assert float(solve_at(jnp.array([3.0, 1.0]))) == pytest.approx(1.5, abs=1e-6)

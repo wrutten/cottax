@@ -29,7 +29,8 @@ from ..relational import (
 )
 from ..relational.contracts import (
     CONTRACTS as _RELATIONAL_CONTRACTS, ConstrainedMinimisation, ConstrainedMinimiser, FixedPointIteration, FixedPointIterator,
-    Minimisation, Minimiser, RootFinder, RootFinding, Scales,
+    Minimisation, Minimiser, RootFinder, RootFinding, Scales, WeightedMinimisation,
+    WeightedMinimiser, Weights,
 )
 from ..ode import Dt, OdeCondition
 from ..ode.contracts import (
@@ -47,7 +48,7 @@ from ..relational.consumers.declaration import (
 )
 from ..relational.consumers.surface import RelationalEditing
 from ..relational.consumers.execution.jax_solvers import (
-    BFGS, HostMinimiser, HostProblem, Newton, Picard, ScipyMinimize,
+    BFGS, HostMinimiser, HostProblem, Newton, Picard, ScipyMinimize, WeightedScipyMinimize,
 )
 from ..relational.consumers.execution.jax_solvers.canonical_nlp import (
     Box, NotSquare, box, canonical, scaled, scaled_unknowns, unscaled_unknowns,
@@ -88,7 +89,7 @@ class ShippedSurface(RelationalDeclaring, OdeDeclaring, RelationalEditing, Archi
     contracts   : tuple = CONTRACTS
     role_places : RolePlaces = core_role_places | RolePlaces(OrderedMap((
         (Times, _ode_mints.Times()), (Trajectory, _ode_mints.Trajectory()),
-        (Scales, _relational_mints.Scales()))))
+        (Scales, _relational_mints.Scales()), (Weights, _relational_mints.Weights()))))
 
     @property
     def closing(self) -> Closing:
@@ -116,10 +117,11 @@ copy, closure, given, start, steps = (
     Purpose(m) for m in (Copy(), Closure(), _surface_mints.Given(), _surface_mints.Start(),
                          _surface_mints.Steps()))
 solve = Purpose(_Solve())
-cond, require, lower, upper, target, scales = (
+cond, require, lower, upper, target, scales, weights = (
     Purpose(m) for m in (_relational_mints.Cond(), _relational_mints.Require(),
                          _relational_mints.Lower(), _relational_mints.Upper(),
-                         _relational_mints.Target(), _relational_mints.Scales()))
+                         _relational_mints.Target(), _relational_mints.Scales(),
+                         _relational_mints.Weights()))
 rate, initial, span, kinks, jumps, times, trajectory = (
     Purpose(m) for m in (_ode_mints.Rate(), _ode_mints.Initial(), _ode_mints.Span(),
                          _ode_mints.Kinks(), _ode_mints.Jumps(), _ode_mints.Times(),
@@ -182,7 +184,7 @@ __all__ = [
     'Architecting', 'Driving', 'ShippedSurface', 'Drive', 'RolePlaces', 'core_role_places',
     'Mint', 'Copy', 'Closure', 'Purpose',
     'copy', 'closure', 'given', 'start', 'steps', 'solve', 'cond', 'require', 'lower', 'upper',
-    'target', 'scales', 'rate', 'initial', 'span', 'kinks', 'jumps', 'times', 'trajectory',
+    'target', 'scales', 'weights', 'rate', 'initial', 'span', 'kinks', 'jumps', 'times', 'trajectory',
     'Locator', 'Conventions', 'Shipped', 'PytreeLocator', 'Under', 'InFull',
     'Scope', 'flat', 'absolute', 'Declared', 'tags_of',
     'Static', 'DictKey', 'GetAttrKey', 'SequenceKey',
@@ -192,12 +194,14 @@ __all__ = [
     'IndividualFeasible', 'Simultaneous', 'Analysis', 'MDF', 'IDF', 'SAND', 'MDA', 'Boxes',
     'Bodies', 'Disciplines', 'Solves', 'Resolution',
     'Eq', 'Le', 'Min', 'Max', 'Objective', 'Relation', 'RelationalCondition',
-    'RootFinder', 'FixedPointIterator', 'Minimiser', 'ConstrainedMinimiser',
-    'RootFinding', 'FixedPointIteration', 'Minimisation', 'ConstrainedMinimisation', 'CONTRACTS',
+    'RootFinder', 'FixedPointIterator', 'Minimiser', 'ConstrainedMinimiser', 'WeightedMinimiser',
+    'RootFinding', 'FixedPointIteration', 'Minimisation', 'ConstrainedMinimisation',
+    'WeightedMinimisation', 'CONTRACTS', 'Weights',
     'SCALED', 'Scales', 'Scaling', 'scaled', 'scaled_unknowns', 'unscaled_unknowns',
     'OdeDeclaring', 'Rate', 'Dt', 'OdeCondition', 'Integration', 'Integrator',
     'Times', 'Trajectory',
-    'Newton', 'Picard', 'BFGS', 'ScipyMinimize', 'HostMinimiser', 'HostProblem',
+    'Newton', 'Picard', 'BFGS', 'ScipyMinimize', 'WeightedScipyMinimize', 'HostMinimiser',
+    'HostProblem',
     'canonical', 'box', 'Box', 'NotSquare', 'JitGraph',
     'Running', 'Results', 'Inputs', 'Traced', 'Start', 'driven', 'CallableGraph', 'completed',
     'PlainFormat', 'LatexFormatter', 'render_xdsm_svg', 'render_matrix_svg', 'by_namespace',
