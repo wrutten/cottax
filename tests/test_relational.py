@@ -16,7 +16,8 @@ from cottax.consumers.execution import CallableGraph
 from cottax.core.maths.plan import Delete, Plan
 from cottax.relational import (
     Eq, Le, Rel, Relation, RelationalCondition, is_constrained_optimise, is_equalities,
-    is_feasibility, is_fixed_point, is_optimise, is_root_find, is_unconstrained_optimise,
+    is_feasibility, is_fixed_point, is_multi_objective, is_optimise, is_root_find,
+    is_unconstrained_optimise,
 )
 from cottax.relational.relational_condition import (
     FixedAndMoved, FixedRelation, NotARel, ParameterUnrelated, RelatesNothing,
@@ -268,9 +269,20 @@ def test_a_statement_with_no_unknowns_has_no_shape_yet():
     assert problem_type_of(ConditionalNode(req)) == 'stated'
 
 
-def test_a_statement_matching_no_shape_is_declared():
+def test_two_objectives_are_a_multi_objective_optimisation_drawn_as_one():
+    '''The join of two optimisations keeps both objectives: not `is_optimise`, which a
+    single-objective driver accepts, but `is_multi_objective`, drawn as an optimisation
+    all the same -- stated, and determining.'''
     two = optimise(v('cost'), (v('a'),)) + optimise(v('g1'), (v('b'),))
-    assert len(two.objectives) == 2 and kind_of(two) is None
+    assert len(two.objectives) == 2
+    assert is_multi_objective(two) and not is_optimise(two)
+    assert kind_of(two) is kind_of(optimise(v('cost'), (v('a'),))) is not None
+    both = RelationalCondition((Relation(v('g1'), None, Le),),
+                               (Objective(v('cost'), Min), Objective(v('r'), Min)), (), ())
+    assert not is_multi_objective(both)                 # no unknowns: no shape yet ...
+    assert kind_of(both) is kind_of(two)                # ... but it draws as one
+    assert problem_type_of(ConditionalNode(two)) == 'optimise'
+    assert not is_multi_objective(optimise(v('cost'), (v('a'),)))
 
 
 def test_a_requirement_draws_as_the_problem_its_left_sides_make_it():
@@ -293,11 +305,11 @@ def test_a_requirement_draws_as_the_problem_its_left_sides_make_it():
 
 
 def test_the_five_finals_are_disjoint():
-    '''`tab:conditions`: every condition node that determines something with at most one
-    objective is exactly one of them, so the order `kind_of` asks them in settles
-    nothing. Two objectives match none, and `kind_of` gives them no category.'''
-    finals = (is_unconstrained_optimise, is_constrained_optimise, is_feasibility,
-              is_fixed_point, is_root_find)
+    '''`tab:conditions`: every condition node that determines something is exactly one of
+    them, so the order `kind_of` asks them in settles nothing. Two objectives or more are
+    `is_multi_objective` and none of the others.'''
+    finals = (is_unconstrained_optimise, is_constrained_optimise, is_multi_objective,
+              is_feasibility, is_fixed_point, is_root_find)
     corpus = {
         'unconstrained optimise': optimise(v('f'), (v('x'),)),
         'constrained optimise'  : optimise(v('f'), (v('x'),), equalities=(v('h'),)),
@@ -317,7 +329,7 @@ def test_the_five_finals_are_disjoint():
     for name, c in corpus.items():
         assert sum(f(c) for f in finals) == 1, f'{name} is not exactly one final'
     two = optimise(v('f'), (v('x'),)) + optimise(v('g'), (v('y'),))
-    assert not any(f(two) for f in finals)
+    assert [f(two) for f in finals].count(True) == 1 and is_multi_objective(two)
     # and each level is the union of the two finals under it
     for c in corpus.values():
         assert is_optimise(c) == (is_unconstrained_optimise(c) or is_constrained_optimise(c))

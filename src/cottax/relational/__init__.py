@@ -25,7 +25,7 @@ from .relational_condition import (
 )
 from .classification import (
     is_constrained_optimise, is_equalities, is_feasibility, is_fixed_point,
-    is_optimise, is_root_find,
+    is_multi_objective, is_optimise, is_root_find,
     is_unconstrained_optimise,
 )
 from .rewrites import Determine, FixedPointCut, Undetermine
@@ -34,7 +34,7 @@ from .programme import Programme, Scaling, programme
 __all__ = [
     'Eq', 'Le', 'Rel', 'Relation', 'RelationalCondition', 'Sense', 'Min', 'Max', 'Objective',
     'is_constrained_optimise', 'is_equalities', 'is_feasibility', 'is_fixed_point',
-    'is_optimise', 'is_root_find',
+    'is_multi_objective', 'is_optimise', 'is_root_find',
     'is_unconstrained_optimise',
     'Determine', 'Undetermine', 'FixedPointCut',
     'Programme', 'Scaling', 'programme',

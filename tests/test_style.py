@@ -9,7 +9,7 @@ import re
 import pytest
 from jax.tree_util import GetAttrKey
 
-from cottax.core import FunctionalNode
+from cottax.core import Condition, FunctionalNode
 from cottax.relational import Min, Objective
 from cottax.core.frozen import OrderedMap
 from cottax.core.maths.plan import Cut
@@ -210,14 +210,23 @@ def test_a_relation_between_two_unknowns_is_slotted_as_written(closed):
     assert xdsm_struct(g)['slots']['.fp'][-1] == ('hat(.y2) = .y2', [])
 
 
+class Uncategorised(Condition):
+    '''A problem no language gives a category -- every relational one has one, two
+    objectives included -- so drawn grey.'''
+    reads_inside  : tuple
+    owns_inside   : tuple
+    reads_outside = ()
+    owns_outside  = ()
+    def relabel(self, renaming): return self
+
+
 def test_every_picture_rings_a_solve_alike(sellar, closed):
     '''A ring's contour, in the XDSM, the N2 and the node-link: its driver's hue, grey
     for a problem with no category, `unanswered` where no single problem solves it.'''
     from cottax.consumers.visualization.matrix import render_matrix_svg
     fp = closed[N('fp')].condition
-    two = RelationalCondition(fp.relations, (Objective(V('y1'), Min), Objective(V('z'), Min)),
-                              fp.unknowns, ())
-    uncategorised = graph_of(OrderedMap({**closed.definitions, N('fp'): two}))
+    uncategorised = graph_of(OrderedMap({**closed.definitions,
+                                         N('fp'): Uncategorised(fp.reads_inside, fp.owns_inside)}))
     hex_ = '(#[0-9a-fA-F]+)'
     for graph, contour in ((closed, FIXED_POINT.colour[1]), (sellar, TERRACOTTA.unanswered),
                            (uncategorised, TERRACOTTA.stated[1])):
