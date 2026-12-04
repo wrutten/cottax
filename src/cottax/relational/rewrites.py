@@ -1,6 +1,6 @@
 '''The rewrites on a relational condition: `Determine` and `Undetermine`, which name and drop
-its unknowns; `FixedPointCut`, cuts closed by a problem on their copies; and `Scalarise`, a
-problem's objectives folded into one.'''
+its unknowns; `FixedPointCut`, cuts closed by a problem on their copies; `Relax`, relations
+minimised instead of held; and `Scalarise`, a problem's objectives folded into one.'''
 
 import dataclasses
 from collections.abc import Iterator, Sequence
@@ -109,6 +109,84 @@ class FixedPointCut[N: Label, V: Place](Composite[N, V]):
         return f'fixed_point_cut({cut} @ {self.at})'
 
 
+# ---------------------------------------------------------------- relations, relaxed
+
+def _states(relation: Relation, pair: tuple) -> bool:
+    '''Whether `relation` is the equality of the pair's two places, either way round.'''
+    return relation.op is Eq and {relation.lhs, relation.rhs} == set(pair)
+
+
+def check_pairs(op: 'Relax') -> Iterator[Violation]:
+    '''Something is relaxed, each pair two places.'''
+    if not op.pairs:
+        yield NothingRelaxed()
+    if odd := tuple(p for p in op.pairs if not (isinstance(p, tuple) and len(p) == 2)):
+        yield NotAPair(odd)
+
+
+def check_relaxes_undriven_and_stated(op: 'Relax', graph: Graph) -> Iterator[Violation]:
+    '''`into` and every source are undriven relational problems, and where sources are named
+    each pair is stated by one of them.'''
+    for at in dict.fromkeys((op.into, *op.sources)):
+        node = graph[at] if at in graph else None
+        if not isinstance(node, ConditionalNode) or not isinstance(node.condition, RelationalCondition):
+            yield NotRelationalProblem(at)
+            return
+        if node.driver is not None:
+            yield RelaxesDriven(at)
+    if op.sources and (unstated := tuple(
+            p for p in op.pairs
+            if not any(_states(r, p) for s in op.sources for r in graph[s].condition.relations))):
+        yield PairNotStated(unstated, op.sources)
+
+
+class Relax[N: Label, V: Place](Composite[N, V]):
+    '''
+    Relations minimised instead of held: a node at `at` reads `parameters`, then each pair's
+    two places in order, and owns `discrepancy`, φ over the pairs, which `into` minimises
+    beside its other objectives. Each pair's relation, `a = b` either way round, is taken off
+    whichever of `sources` states it, and a parameter no relation left uses with it (φ reads
+    it now); with no source, φ only reads the pairs, held or relaxed elsewhere. No sum is
+    built: `into`'s objectives and φ are folded by `Scalarise`.
+    '''
+
+    into        : N
+    pairs       : tuple[tuple[V, V], ...]
+    at          : N
+    '''Where φ binds -- a binding of its own.'''
+    discrepancy : V
+    '''What φ owns, and `into` minimises.'''
+    parameters  : tuple[V, ...] = ()
+    '''What φ reads before the pairs, held fixed by `into`: a weight, the multipliers.'''
+    sources     : tuple[N, ...] = ()
+    attributes  : OrderedMap = converted(as_ordered_map, default={})
+    '''What φ's node carries, its implementation among them: `body(*parameters, *pairs)`,
+    handed in by a consumer.'''
+
+    checks = (check_pairs,)
+    checks_graph = (check_relaxes_undriven_and_stated,)
+
+    def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        phi = FunctionalNode((*self.parameters, *(v for p in self.pairs for v in p)),
+                             (self.discrepancy,), attributes=self.attributes)
+        replaced: dict = {}
+        for s in self.sources:
+            c = graph[s].condition
+            kept = tuple(r for r in c.relations if not any(_states(r, p) for p in self.pairs))
+            if len(kept) != len(c.relations):
+                fixed = tuple(q for q in c.parameters if any(q in r.terms for r in kept))
+                replaced[s] = dataclasses.replace(graph[s], condition=dataclasses.replace(
+                    c, relations=kept, reads_outside=fixed))
+        node = replaced.get(self.into, graph[self.into])
+        replaced[self.into] = dataclasses.replace(node, condition=dataclasses.replace(
+            node.condition, objectives=(*node.condition.objectives, Objective(self.discrepancy, Min))))
+        return (Insert({self.at: phi}), Replace(OrderedMap(replaced)))
+
+    def __repr__(self) -> str:
+        off = f' off {", ".join(map(str, self.sources))}' if self.sources else ''
+        return f'relax({len(self.pairs)} pairs{off} -> min {self.discrepancy} in {self.into} @ {self.at})'
+
+
 # ---------------------------------------------------------------- objectives, folded
 
 def check_folds_several(op: 'Scalarise', graph: Graph) -> Iterator[Violation]:
@@ -168,6 +246,28 @@ class NotRelationalProblem(Violation):
     problem : Label
     error    = TypeError
     template = '{problem!r} is not a condition node stating relations and objectives'
+
+class NothingRelaxed(Violation):
+    error    = ValueError
+    template = 'relax(): no pair -- nothing is relaxed'
+
+class NotAPair(Violation):
+    pairs : tuple
+    error    = TypeError
+    template = '{pairs!r}: a pair is two places, the two sides of a relation `a = b`'
+
+class RelaxesDriven(Violation):
+    problem : Label
+    error    = ValueError
+    template = ('{problem!r} is driven: its driver answers the condition as it stands -- '
+                '`Undrive` it before relaxing into it or off it')
+
+class PairNotStated(Violation):
+    pairs   : tuple
+    sources : tuple
+    error    = ValueError
+    template = ('{pairs!r}: no relation of {sources!r} states it -- relax a relation off the '
+                'problem holding it, or name no source to only penalise the pair')
 
 class FoldsDriven(Violation):
     problem : Label

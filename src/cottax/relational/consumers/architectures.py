@@ -1,15 +1,18 @@
 '''Registers how an architecture places a relational condition (`ModelReading`), with why one
 is no implicit model; offers its closing, `FixedPointClosing`, each group of cuts closed by a
-`FixedPointCut`.'''
+`FixedPointCut`; its relaxing, `Penalising`, a penalty body handed in and built by `Relax`;
+and its scalarising, `WeightedScalarising`, a fold body handed in and built by `Scalarise`.'''
 
 from ...core import Cut, FunctionalNode, Label, Place, PlaceToPlace, Violation, Dependencies
 from ...consumers.architectures.interface_types import ToCut
 from ...core.frozen import answers, choice
-from ...consumers.architectures.interface import Closing, ModelReading
+from ...core.realisation import Implementation
+from ...consumers.architectures.interface import Closing, ModelReading, Relaxing, Scalarising
 from ...consumers.architectures.interface_types import At
 from ..classification import is_equalities
+from ..mints import Discrepancy, Weighted, Weights
 from ..relational_condition import RelationalCondition
-from ..rewrites import FixedPointCut
+from ..rewrites import FixedPointCut, Relax, Scalarise
 
 
 @answers(RelationalCondition)
@@ -59,6 +62,41 @@ class FixedPointClosing[N: Label, V: Place](Closing[N, V]):
 
     def __repr__(self) -> str:
         return f'closing({self.copies!r}, {self.at!r})'
+
+
+@choice(Relaxing)
+class Penalising[N: Label, V: Place](Relaxing[N, V]):
+    '''φ handed in as a body, `phi(*parameters, *pairs)`: a jax function of the parameters
+    (places the problem holds fixed: a weight, the multipliers), then each pair's two places
+    in order, giving one value. Built by `Relax` at `^discrepancy.<into>`, owning
+    `^discrepancy.<into's place>`.'''
+
+    phi        : object
+    parameters : tuple[V, ...] = ()
+
+    def __call__(self, into: N, place: V, pairs: tuple[tuple[V, V], ...],
+                 sources: tuple[N, ...]) -> Relax[N, V]:
+        return Relax(into, tuple(pairs), Discrepancy()(into), Discrepancy()(place),
+                     tuple(self.parameters), tuple(sources), {Implementation: self.phi})
+
+    def __repr__(self) -> str:
+        return f'penalising({getattr(self.phi, "__name__", self.phi)!r})'
+
+
+@choice(Scalarising)
+class WeightedScalarising[N: Label, V: Place](Scalarising[N, V]):
+    '''The fold handed in as a body, `body(weights, *objectives)`, reading the weights at
+    `^weights.<the problem's place>`, where a weighted driver reads its own. Built by
+    `Scalarise` at `^weighted.<the problem>`.'''
+
+    body : object
+
+    def __call__(self, problem: N, place: V) -> Scalarise[N, V]:
+        return Scalarise(problem, Weighted()(problem), Weights()(place), Weighted()(place),
+                         {Implementation: self.body})
+
+    def __repr__(self) -> str:
+        return f'weighted_scalarising({getattr(self.body, "__name__", self.body)!r})'
 
 
 class NotEqualities(Violation):

@@ -3,6 +3,8 @@ Interface for the architectures.
 
 1. How a problem is placed: `ModelReading`, three questions, registered per condition class
 2. How a group of cuts is closed: `Closing`, chosen
+3. How relations are relaxed into an objective: `Relaxing`, chosen
+4. How a problem's objectives become one: `Scalarising`, chosen
 
 ```
 ModelReading  not_implicit(graph, problem)      why it is not an implicit model: refusals, none if it is
@@ -11,7 +13,13 @@ ModelReading  not_implicit(graph, problem)      why it is not an implicit model:
               join(condition, other)            the one condition stating both: what `Combine` folds by
 Closing       __call__(cycle, group)            the op closing a group of cuts on a cycle
               bound_at(cycle, group)            the node name of the problem that op binds
+Relaxing      __call__(into, place, pairs,      the op minimising a penalty over the pairs in
+                       sources)                 `into`, their relations taken off `sources`
+Scalarising   __call__(problem, place)          the op folding the problem's objectives into one
 ```
+
+A problem's `place` is the place its node name reads as, which the surface derives: where a
+name minted after the problem goes.
 
 A problem is asked by its node name in the graph handed; the answer is found by its
 condition's class, driven or not.
@@ -83,4 +91,40 @@ class Closing[N: Label, V: Place](Frozen, Choice):
         '''Where that op binds the problem closing `group`.'''
 
 
-__all__ = ['ModelReading', 'Closing']
+class Relaxing[N: Label, V: Place](Frozen, Choice):
+    '''
+    How relations are relaxed: the op that has a problem minimise a penalty over pairs of
+    places, built in the graph, in place of holding `a = b` for each. A driver's own penalty
+    cannot do what an architecture asks of it: put the term in a problem other than the one
+    holding the relation, or in several; expose its weights or multipliers to an outer loop.
+
+    Handed in as:
+
+    a distributed preset's `relaxing`, e.g. `cx.flat.co(parts, relaxing=Penalising(phi))`.
+    '''
+
+    @abstractmethod
+    def __call__(self, into: N, place: V, pairs: tuple[tuple[V, V], ...],
+                 sources: tuple[N, ...]) -> GraphOp[N, V]:
+        '''The op having `into` (its name read as the place `place`) minimise a penalty over
+        `pairs`, each pair's relation taken off whichever of `sources` states it.'''
+
+
+class Scalarising[N: Label, V: Place](Frozen, Choice):
+    '''
+    How a problem's several objectives become one: the op folding them, in the graph, so a
+    single-objective driver answers it.
+
+    Handed in as:
+
+    a distributed preset's `scalarising`, e.g. `cx.flat.atc(parts, ...,
+    scalarising=WeightedScalarising(weighted_sum))`.
+    '''
+
+    @abstractmethod
+    def __call__(self, problem: N, place: V) -> GraphOp[N, V]:
+        '''The op folding `problem`'s objectives into one (its name read as the place
+        `place`).'''
+
+
+__all__ = ['ModelReading', 'Closing', 'Relaxing', 'Scalarising']
