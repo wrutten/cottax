@@ -570,7 +570,11 @@ def test_every_op_is_a_leaf_or_a_composite():
     `GraphOp`, so no op writes `_changed` itself: one decided in stages nests `Composite`s."""
     import importlib, pkgutil, cottax
     for info in pkgutil.walk_packages(cottax.__path__, 'cottax.'):
-        importlib.import_module(info.name)
+        try:
+            importlib.import_module(info.name)
+        except ImportError as e:            # an extra not installed: `ode`'s integrator defines no op
+            if e.name != 'diffrax':
+                raise
     ours = lambda cls: {c for c in cls.__subclasses__() if c.__module__.startswith('cottax.')}
     assert ours(GraphOp) == {PrimitiveOp, Composite}
 
