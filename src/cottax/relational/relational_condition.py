@@ -102,11 +102,6 @@ class Objective[V: Place](Frozen):
 
 #---------------------- relational condition
 
-def check_relates_something(node: 'RelationalCondition') -> Iterator[Violation]:
-    '''It relates something: a condition met by every value is not a condition.'''
-    if not node.relations and not node.objectives:
-        yield RelatesNothing(type(node).__name__)
-
 def check_parameters(node: 'RelationalCondition') -> Iterator[Violation]:
     '''A parameter is held fixed: a term of some relation, and never the only kind of term
     in one. That it is never moved needs no rule here: a parameter is read outside, so one
@@ -121,7 +116,11 @@ def check_parameters(node: 'RelationalCondition') -> Iterator[Violation]:
 
 class RelationalCondition[V: Place](ChoosesUnknowns[V]):
     '''A condition: relations and objectives over places, the unknowns it determines and
-    the parameters it holds fixed. Every other term is read inside. Joins another (`join`).'''
+    the parameters it holds fixed. Every other term is read inside. Joins another (`join`).
+
+    A bare top relates nothing: its unknowns only, until an architecture combines the
+    requirements its design reaches into it. No driver family accepts it before then. One
+    that owns nothing and reads nothing inside is refused by core (`StatesNothing`).'''
 
     relations  : tuple[Relation[V], ...]
     objectives : tuple[Objective[V], ...]
@@ -132,7 +131,7 @@ class RelationalCondition[V: Place](ChoosesUnknowns[V]):
     limit. Read outside, so a proof asks them off the problem's cycle.'''
     owns_outside = ()
 
-    checks = (check_relates_something, check_parameters)
+    checks = (check_parameters,)
 
     @property
     def unknowns(self) -> tuple[V, ...]:    return self.owns_inside
@@ -198,12 +197,6 @@ class NotARel(Violation):
     op : object
     error    = TypeError
     template = '{op!r} is not a `Rel` class: a relation holds `Eq`, `Le` or another `Rel` itself'
-
-
-class RelatesNothing(Violation):
-    node : str
-    error    = ValueError
-    template = '{node}: relates nothing -- a condition met by every value is not a condition'
 
 
 class ParameterUnrelated(Violation):

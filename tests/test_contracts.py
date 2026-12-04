@@ -56,9 +56,13 @@ TWO         = RelationalCondition((Relation(C, None, Le),),
                                   (Objective(F, Min), Objective(G, Min)), (U, V), ())
 '''Two objectives: a multi-objective optimisation, which no single-objective level takes
 for its own.'''
+BARE        = RelationalCondition((), (), (U, V), ())
+'''A bare top: unknowns, nothing related until requirements are combined into it. No
+family accepts it.'''
 
 SHAPES = {'root find': ROOT_FIND, 'fixed point': FIXED_POINT,
-          'minimise': MINIMISE, 'constrained': CONSTRAINED, 'two objectives': TWO}
+          'minimise': MINIMISE, 'constrained': CONSTRAINED, 'two objectives': TWO,
+          'bare top': BARE}
 
 ACCEPTED = {
     RootFinding:             {'root find', 'fixed point'},
@@ -128,6 +132,13 @@ def test_a_level_without_a_side_is_no_role_to_place():
                          ids=[family.__name__ for family in ACCEPTED])
 def test_a_family_accepts_its_shapes_and_refuses_the_rest(family, accepted):
     assert {name for name, node in SHAPES.items() if family.accepts(node)} == accepted
+
+
+@pytest.mark.parametrize('family', ACCEPTED, ids=[family.__name__ for family in ACCEPTED])
+def test_a_bare_top_is_driven_by_no_family(family):
+    '''Nothing to answer until requirements are combined into it: every family refuses it.'''
+    assert [type(v) for v in raised(driven, ConditionalNode(BARE), family, slots(family, BARE))
+            ] == [NotAccepted]
 
 
 def test_an_iteration_refuses_a_fixed_point_without_one_update_per_unknown():

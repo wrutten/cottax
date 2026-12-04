@@ -21,9 +21,8 @@ from cottax.relational import (
     is_feasibility, is_fixed_point, is_multi_objective, is_optimise, is_root_find,
     is_unconstrained_optimise,
 )
-from cottax.relational.relational_condition import (
-    FixedRelation, NotARel, ParameterUnrelated, RelatesNothing,
-)
+from cottax.relational.relational_condition import FixedRelation, NotARel, ParameterUnrelated
+from cottax.core.maths.kinds import StatesNothing
 from cottax.pytree.path import NodePath, VarPath
 from cottax.core import ConditionalNode, FunctionalNode, owns_inside, violations
 from cottax.core.maths.definition import ReadsOwn
@@ -156,11 +155,16 @@ def test_every_field_is_written():
         RelationalCondition((Relation(v('r'), None, Eq),), ())
 
 
-def test_a_statement_relates_something():
-    with pytest.raises(ValueError, match='relates nothing'):
-        RelationalCondition((), (), (v('u'),), ())
-    found, = violations(RelationalCondition, (), (), (v('u'),), ())
-    assert isinstance(found, RelatesNothing) and found.message
+def test_a_statement_relates_something_or_owns_something():
+    '''A bare top owns its unknowns and relates nothing until requirements are combined
+    into it; a condition that does neither states nothing, which core refuses.'''
+    with pytest.raises(ValueError, match='an empty condition node'):
+        RelationalCondition((), (), (), ())
+    found, = violations(RelationalCondition, (), (), (), ())
+    assert isinstance(found, StatesNothing) and found.message
+    bare = RelationalCondition((), (), (v('u'),), ())
+    assert bare.unknowns == (v('u'),) and not bare.relations and not bare.objectives
+    assert bare.reads_inside == ()
 
 
 def test_conditions_are_the_objectives_then_the_terms_that_are_not_unknowns():

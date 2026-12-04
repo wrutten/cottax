@@ -95,7 +95,8 @@ class RelationalDeclaring(Declaring):
     def satisfy(self, *, design: Design, subject_to: SubjectTo = ()) -> Problem:
         '''Any point of `design` (names, or a mapping to `(lo, hi)`) meeting the constraints
         it is subject to (one, or a collection), nothing minimised: a root find where those
-        are equalities.'''
+        are equalities. With neither constraints nor bounds, a bare top: it relates nothing
+        until an architecture combines the stated requirements into it.'''
         return _problem(self, (), design, subject_to)
 
     def optimise(self, *, design: Design, minimise: Place | None = None,

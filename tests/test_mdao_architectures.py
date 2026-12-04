@@ -23,7 +23,9 @@ from cottax.consumers.architectures import (
 from cottax.consumers.architectures.architectures import body_of_problem, cuts_per_cycle_boxed, per_functional_cycle_boxed
 import purposes
 from cottax.pytree.path import NodePath, VarPath
-from cottax.relational import Eq, Le, Relation, RelationalCondition, is_optimise
+from cottax.relational import (
+    Eq, Le, Min, Objective, Relation, RelationalCondition, is_multi_objective, is_optimise,
+)
 from cottax.consumers.architectures.cut_rules import (
     ByName, CutRule, GaussSeidel, GaussSeidelMinimal, Jacobi, coupling_reads, per_functional_cycle,
 )
@@ -422,6 +424,42 @@ def test_a_requirement_the_design_reaches_is_absorbed(sellar):
     assert N('req') not in g
     assert Relation(V('m'), None, Le) in g[OPT].condition.relations
     Executable.prove(g)
+
+
+def bare_sellar():
+    '''Sellar's top bare, over `z` and relating nothing; its objective stated as two terms
+    beside it, and its constraint as a requirement.'''
+    return graph_of(OrderedMap({
+        OPT      : RelationalCondition((), (), (V('z'),), ()),
+        D1       : call(['z', 'y2'], ['y1']),
+        D2       : call(['z', 'y1'], ['y2']),
+        N('obj1'): call(['z', 'y1'], ['f1']),
+        N('obj2'): call(['z', 'y2'], ['f2']),
+        N('con') : call(['y1'], ['g']),
+        N('min1'): RelationalCondition((), (Objective(V('f1'), Min),), (), ()),
+        N('min2'): RelationalCondition((), (Objective(V('f2'), Min),), (), ()),
+        N('req') : requirement(V('g')),
+    }))
+
+
+@pytest.mark.parametrize('arch', (mdf, idf, sand), ids=('MDF', 'IDF', 'SAND'))
+def test_a_bare_top_takes_what_its_design_reaches(arch):
+    '''A bare top relates nothing until the architecture combines into it the requirements
+    its design reaches: here both objective terms and the constraint.'''
+    g = (Plan(bare_sellar()) + arch()).graph
+    Executable.prove(g)
+    top = g[OPT].condition
+    assert top.objectives == (Objective(V('f1'), Min), Objective(V('f2'), Min))
+    assert Relation(V('g'), None, Le) in top.relations and is_multi_objective(top)
+    assert not {N('min1'), N('min2'), N('req')} & set(g.nodes)
+
+
+def test_a_bare_top_left_alone_is_refused_by_the_proof():
+    '''With nothing combined into it, it reads nothing, so it lies on no cycle.'''
+    g = graph_of(OrderedMap({OPT: RelationalCondition((), (), (V('z'),), ()),
+                             D1 : call(['z'], ['y1'])}))
+    with pytest.raises(ValueError, match='is in no cycle'):
+        Executable.prove(g)
 
 
 def test_a_requirement_the_design_does_not_reach_is_refused(sellar):

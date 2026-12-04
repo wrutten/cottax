@@ -1049,8 +1049,8 @@ def test_a_feasibility_of_constraints_alone_is_their_join_over_its_unknowns():
     assert g.nodes == (n('r'), n('find'))                    # the requirement is held, not bound
     assert g[n('find')].condition == cx.RelationalCondition(
         (cx.Relation(v('r'), None, cx.Eq),), (), (v('a'),), ())
-    with pytest.raises(ValueError, match='relates nothing'):
-        flat.satisfy(design=('a',))
+    assert flat.satisfy(design=('a',)).condition == cx.RelationalCondition(
+        (), (), (v('a'),), ())                                       # a bare top
     boxed = flat.satisfy(design={'a': (0, 1.0)}, subject_to=(c,))
     assert [type(f) for f in violations(cx.Problem, (v('b'),), boxed.bounds, (), (c,))
             ] == [BoundNotUnknown]                                      # `a` bounded, `b` the unknown

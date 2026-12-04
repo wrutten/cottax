@@ -104,6 +104,7 @@ def test_each_condition_node_writes_the_shape_it_names():
     assert problem_type_of(ConditionalNode(s.satisfy(design={'u': (0, None)}).condition))     == 'feasibility'
     assert problem_type_of(ConditionalNode(s.optimise(minimise='f', design=['x']).condition)) == 'optimise'
     assert problem_type_of(ConditionalNode(s.requirement('h')))                               == 'stated'
+    assert problem_type_of(ConditionalNode(s.satisfy(design=['x']).condition))                == 'stated'  # bare top
     assert iteration.relations == (Relation(T('u'), T('^cond.u'), Eq),)
 
 
