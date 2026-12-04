@@ -693,3 +693,25 @@ def test_under_a_jit_the_weights_go_through_the_callback_as_data():
                                                        cx.Weights: {'x': w}})['x'])
     assert float(solve_at(jnp.array([1.0, 1.0]))) == pytest.approx(2.0, abs=1e-6)
     assert float(solve_at(jnp.array([3.0, 1.0]))) == pytest.approx(1.5, abs=1e-6)
+
+
+def weighted_sum(weights, *objectives):
+    '''The fold a `WeightedMinimisation` driver applies inside: `Σ w_i f_i`.'''
+    return jnp.dot(weights, jnp.stack(objectives))
+
+
+@pytest.mark.parametrize('relations', ((), (Relation(flat.place('g'), None, Le),)),
+                         ids=('unconstrained', 'constrained'))
+def test_scalarise_answers_as_the_weighted_driver_does(relations):
+    '''Folded in the graph, the two objectives are one, which a single-objective driver
+    answers: with the weights an input at `^weights.opt`, where the weighted driver reads
+    them as its data, both find the same point.'''
+    folded = two_bowls(*relations) + flat.scalarise(flat.node('opt'), weighted_sum)
+    ran = folded + flat.drive(cx.ScipyMinimize())
+    assert ran.graph[flat.node('opt')].driver.family in (cx.Minimisation, cx.ConstrainedMinimisation)
+    weighted = two_bowls(*relations) + flat.drive(cx.WeightedScipyMinimize())
+    for weights in ((1.0, 1.0), (3.0, 1.0), (1.0, 0.0)):
+        mine = flat.run(ran, {cx.Start: {'x': 0.0},
+                              cx.Inputs: {cx.weights('opt'): jnp.array(weights)}})
+        theirs = flat.run(weighted, {cx.Start: {'x': 0.0}, cx.Weights: {'x': jnp.array(weights)}})
+        assert float(mine['x']) == pytest.approx(float(theirs['x']), abs=1e-6), weights

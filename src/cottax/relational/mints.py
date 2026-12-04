@@ -29,3 +29,8 @@ class Scales(Mint):
 
 class Weights(Mint):
     '''Where a driver reads a problem's objective weights: `^weights.<the problem>`.'''
+
+
+class Weighted(Mint):
+    '''A problem's objectives folded by its weights into one, `^weighted.<the problem>`: the
+    place the problem minimises, and the node that folds them (`Scalarise`).'''

@@ -1,14 +1,17 @@
 '''The rewrites on a relational condition: `Determine` and `Undetermine`, which name and drop
-its unknowns, and `FixedPointCut`, cuts closed by a problem on their copies.'''
+its unknowns; `FixedPointCut`, cuts closed by a problem on their copies; and `Scalarise`, a
+problem's objectives folded into one.'''
 
+import dataclasses
 from collections.abc import Iterator, Sequence
 
 from ..core import (
-    Composite, ConditionalNode, Cut, GraphOp, Insert, Label, Graph, Place, SetOwnsInside,
-    Violation,
+    Composite, ConditionalNode, Cut, FunctionalNode, GraphOp, Insert, Label, Graph, Place,
+    Replace, SetOwnsInside, Violation,
 )
 from ..core.conditional.ops import chooses_unknowns
-from .relational_condition import Eq, Relation, RelationalCondition
+from ..core.frozen import OrderedMap, as_ordered_map, converted
+from .relational_condition import Eq, Min, Objective, Relation, RelationalCondition
 
 
 # ---------------------------------------------------------------- the unknowns
@@ -106,7 +109,86 @@ class FixedPointCut[N: Label, V: Place](Composite[N, V]):
         return f'fixed_point_cut({cut} @ {self.at})'
 
 
+# ---------------------------------------------------------------- objectives, folded
+
+def check_folds_several(op: 'Scalarise', graph: Graph) -> Iterator[Violation]:
+    '''The problem is an undriven relational condition minimising several objectives.'''
+    node = graph[op.problem]
+    condition = getattr(node, 'condition', None)
+    if not isinstance(node, ConditionalNode) or not isinstance(condition, RelationalCondition):
+        yield NotRelationalProblem(op.problem)
+        return
+    if node.driver is not None:
+        yield FoldsDriven(op.problem)
+    if len(condition.objectives) < 2:
+        yield NothingToFold(op.problem, len(condition.objectives))
+    if maximised := tuple(o.place for o in condition.objectives if o.sense is not Min):
+        yield FoldsMaximised(op.problem, maximised)
+
+
+class Scalarise[N: Label, V: Place](Composite[N, V]):
+    '''
+    A problem's objectives folded into one: a node at `at` reads `weights` and the objectives,
+    in the order the condition holds them, and owns `weighted`, which the problem then
+    minimises alone. What a `WeightedMinimisation` driver does inside, written in the graph,
+    so a single-objective driver answers the problem.
+    '''
+
+    problem  : N
+    at       : N
+    '''Where the fold binds -- a binding of its own.'''
+    weights  : V
+    '''What the fold reads first: one vector, an entry per objective in the condition's order,
+    as the `Weights` a weighted driver takes.'''
+    weighted : V
+    '''What the fold owns, and the problem minimises.'''
+    attributes : OrderedMap = converted(as_ordered_map, default={})
+    '''What the fold node carries, its implementation among them: `body(weights,
+    *objectives)`, handed in by a consumer, since the language says nothing of how a node
+    runs.'''
+
+    checks_graph = (check_folds_several,)
+
+    def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        node = graph[self.problem]
+        objectives = tuple(o.place for o in node.condition.objectives)
+        fold = FunctionalNode((self.weights, *objectives), (self.weighted,),
+                              attributes=self.attributes)
+        folded = dataclasses.replace(node, condition=dataclasses.replace(
+            node.condition, objectives=(Objective(self.weighted, Min),)))
+        return (Insert({self.at: fold}), Replace({self.problem: folded}))
+
+    def __repr__(self) -> str:
+        return f'scalarise({self.problem} -> min {self.weighted} @ {self.at})'
+
+
 # ----------------------------------------------------------------- violation finals
+
+class NotRelationalProblem(Violation):
+    problem : Label
+    error    = TypeError
+    template = '{problem!r} is not a condition node stating relations and objectives'
+
+class FoldsDriven(Violation):
+    problem : Label
+    error    = ValueError
+    template = ('{problem!r} is driven: its driver answers the objectives it holds -- `Undrive` '
+                'it before folding them')
+
+class NothingToFold(Violation):
+    problem : Label
+    count   : int
+    error    = ValueError
+    template = ('{problem!r} has {count} objective(s): scalarise folds several into one, so '
+                'there is nothing to fold')
+
+class FoldsMaximised(Violation):
+    problem : Label
+    places  : tuple
+    error    = ValueError
+    template = ('{problem!r} maximises {places!r}: the fold is minimised -- state `min` of '
+                'what you maximise, negated')
+
 
 class NothingCut(Violation):
     error    = ValueError

@@ -1,18 +1,20 @@
 '''
-Relational's part of a `Surface`: `RelationalEditing`, a requirement determined and cuts
-closed by a fixed point.
+Relational's part of a `Surface`: `RelationalEditing`, a requirement determined, cuts
+closed by a fixed point, and a problem's objectives folded into one.
 '''
 
 from collections.abc import Mapping
 
 from ...core import Closure, Cut, Label, Place, PlaceToPlace
-from .. import Determine, FixedPointCut
+from ...core.realisation import Implementation
+from .. import Determine, FixedPointCut, Scalarise
+from ..mints import Weighted, Weights
 from ...consumers.surface.interface import Editing
 
 
 class RelationalEditing(Editing):
-    '''The relational edits a study writes by hand: a requirement determined, and cuts
-    closed by a fixed point.'''
+    '''The relational edits a study writes by hand: a requirement determined, cuts closed by
+    a fixed point, and a problem's objectives folded into one.'''
 
     def determine(self, requirement: Label, *unknowns: Place) -> Determine:
         '''The requirement determines `unknowns`: a problem.'''
@@ -41,6 +43,18 @@ class RelationalEditing(Editing):
         made = tuple(Cut(var, by, copy_of or self.copies) for var, by in written)
         return FixedPointCut(made, at if at is not None else
                              Closure()(self.derived.node_at(made[0].var)))
+
+    def scalarise(self, problem: Label, body: object, *, at: Label | None = None) -> Scalarise:
+        '''
+        The problem's objectives folded into one by `body(weights, *objectives)`, a jax
+        function giving one value: the fold reads the weights at `^weights.<the problem>`,
+        where a weighted driver would (one vector, an entry per objective in the condition's
+        order), and owns `^weighted.<the problem>`, which the problem then minimises. It binds
+        at `^weighted.<the problem>` unless `at` names it.
+        '''
+        place = self.derived.place_at(problem)
+        return Scalarise(problem, at if at is not None else Weighted()(problem),
+                         Weights()(place), Weighted()(place), {Implementation: body})
 
 
 __all__ = ['RelationalEditing']

@@ -599,3 +599,65 @@ def test_every_rewrite_case_has_wording():
             produced.add(type(x)); x.message
     assert produced == {NothingCut, CutTwice, NoUnknowns, AlreadyDetermined,
                         AlreadyUndetermined, OwnsInsideNotAChoice}
+
+
+# ------------------------------------------- objectives folded into one
+
+W, WD, F1, F2 = V('w'), V('wd'), V('f1'), V('f2')
+
+
+def bowls(*objectives) -> Graph:
+    '''`f1` and `f2` from `x`, and `opt` over `x` stating `objectives`.'''
+    return graph_of(OrderedMap({N('b1'): call([X], [F1]), N('b2'): call([X], [F2]),
+                                N('opt'): RelationalCondition((), objectives, (X,), ())}))
+
+
+TWO_MIN = (Objective(F1, Min), Objective(F2, Min))
+
+
+def test_scalarise_folds_the_objectives_into_one_the_problem_minimises():
+    '''The fold reads the weights, then the objectives in the condition's order, and owns
+    what the problem then minimises alone: a single-objective problem.'''
+    from cottax.relational.rewrites import Scalarise
+    g = (Plan(bowls(*TWO_MIN)) + Scalarise(N('opt'), N('fold'), W, WD)).graph
+    assert g[N('fold')].reads == (W, F1, F2) and g[N('fold')].owns == (WD,)
+    assert g[N('opt')].condition.objectives == (Objective(WD, Min),)
+    assert is_optimise(g[N('opt')].condition) and g[N('opt')].condition.unknowns == (X,)
+    assert W in g.boundary_inputs
+
+
+def test_scalarise_carries_what_it_is_handed_onto_the_fold():
+    from cottax.core.realisation import Implementation, implementation_of
+    from cottax.relational.rewrites import Scalarise
+    body = lambda w, *fs: sum(fs)
+    g = (Plan(bowls(*TWO_MIN)) + Scalarise(N('opt'), N('fold'), W, WD, {Implementation: body})).graph
+    assert implementation_of(g[N('fold')]) is body
+
+
+def test_the_surface_folds_at_the_weighted_and_reads_the_weights_a_driver_would():
+    from cottax.relational.mints import Weighted, Weights
+    body = lambda w, *fs: sum(fs)
+    op = absolute.scalarise(N('opt'), body)
+    at = absolute.derived.place_at(N('opt'))
+    assert (op.at, op.weights, op.weighted) == (Weighted()(N('opt')), Weights()(at), Weighted()(at))
+    g = (Plan(bowls(*TWO_MIN)) + op).graph
+    assert g[N('opt')].condition.objectives == (Objective(Weighted()(at), Min),)
+
+
+def test_scalarise_refuses_one_objective_a_maximum_a_driver_and_a_function():
+    from cottax.relational import Max
+    from cottax.relational.contracts import WeightedMinimisation
+    from cottax.relational.rewrites import (
+        FoldsDriven, FoldsMaximised, NothingToFold, NotRelationalProblem, Scalarise,
+    )
+    fold = lambda at: Scalarise(at, N('fold'), W, WD)
+    kinds = lambda op, g: [type(v) for v in refusals(op, g)]
+    assert kinds(fold(N('opt')), bowls(Objective(F1, Min))) == [NothingToFold]
+    assert kinds(fold(N('opt')), bowls(Objective(F1, Min), Objective(F2, Max))) == [FoldsMaximised]
+    assert kinds(fold(N('opt')), (Plan(bowls(*TWO_MIN)) + assign(N('opt'), WeightedMinimisation)).graph
+                 ) == [FoldsDriven]
+    assert kinds(fold(N('b1')), bowls(*TWO_MIN)) == [NotRelationalProblem]
+    for g, at in ((bowls(Objective(F1, Min)), N('opt')), (bowls(*TWO_MIN), N('b1'))):
+        for v in refusals(fold(at), g):
+            v.message
+    assert repr(fold(N('opt'))) == 'scalarise(.opt -> min .wd @ .fold)'

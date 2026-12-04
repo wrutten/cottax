@@ -7,8 +7,9 @@ relational_condition             (Rel / Eq / Le, Relation, Sense / Min / Max, Ob
  ||                               RelationalCondition, its `+`)
  ||----------------------------
  \/            \/             \/
-rewrites      programme      classification   (rewrites: Determine / Undetermine, and
-                              ||               FixedPointCut, cuts closed by a problem;
+rewrites      programme      classification   (rewrites: Determine / Undetermine,
+                              ||               FixedPointCut, cuts closed by a problem, and
+                              ||               Scalarise, objectives folded into one;
                               \/               programme: Programme, a condition read as a
                              contracts         nonlinear programme, places only;
                                                classification: the shapes, as predicates;
@@ -27,7 +28,7 @@ from .classification import (
     is_multi_objective, is_optimise, is_root_find,
     is_unconstrained_optimise,
 )
-from .rewrites import Determine, FixedPointCut, Undetermine
+from .rewrites import Determine, FixedPointCut, Scalarise, Undetermine
 from .programme import Programme, Scaling, programme
 
 __all__ = [
@@ -35,6 +36,6 @@ __all__ = [
     'is_constrained_optimise', 'is_equalities', 'is_feasibility', 'is_fixed_point',
     'is_multi_objective', 'is_optimise', 'is_root_find',
     'is_unconstrained_optimise',
-    'Determine', 'Undetermine', 'FixedPointCut',
+    'Determine', 'Undetermine', 'FixedPointCut', 'Scalarise',
     'Programme', 'Scaling', 'programme',
 ]
