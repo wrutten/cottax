@@ -16,15 +16,17 @@ class PathDrawing(PlaceDrawing):
     def spell_plain(self, path: Path) -> str:
         '''
         A string key as itself, dot-joined -- `['mda']['y1']` is `mda.y1`, `^cond['y1']` is
-        `^cond.y1`. Any other key (an index, an attribute, a kind no surface mints) is
-        written as jax writes it, so a name is never mis-written.
+        `^cond.y1`, and a label a purpose holds is spelled so too: `^local[opt].z1`. Any
+        other key (an index, an attribute, a kind no surface mints) is written as jax
+        writes it, so a name is never mis-written.
         '''
         out : list[str] = []
         for k in path.segments:
             if isinstance(k, DictKey) and isinstance(k.key, str):
                 out.append(f'.{k.key}' if out else k.key)
             elif isinstance(k, Mint):
-                out.append(f'.{k}' if out else str(k))
+                spelled = k.spelled_with(self.spell_plain)
+                out.append(f'.{spelled}' if out else spelled)
             else:
                 out.append(str(k))
         return ''.join(out)

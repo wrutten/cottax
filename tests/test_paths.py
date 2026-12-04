@@ -86,6 +86,25 @@ def test_mints_stack_and_unminted_drops_one():
     assert start(hat(y)).spelling == "^start^copy['y']"
 
 
+def test_a_purpose_with_a_field_is_one_per_value_and_spells_it():
+    '''`Local(owner)`: a copy named after the problem that owns it, so two problems' copies
+    of one place are two names. Equal and hashed by its field; pickled with it.'''
+    import pickle
+    from cottax.core import Copy, Local, mint_of, unminted
+    from cottax.consumers.visualization.lookup import spell_plain
+
+    opt, d1, z = N(DictKey('opt')), N(DictKey('D1')), V(DictKey('z1'))
+    mine, theirs = Local(opt)(z), Local(d1)(z)
+    assert mine != theirs and mine == Local(N(DictKey('opt')))(z) != Copy()(z)
+    assert hash(Local(opt)) == hash(Local(N(DictKey('opt')))) and len({mine, theirs}) == 2
+    assert mint_of(mine) == Local(opt) and mint_of(mine).owner == opt and unminted(mine) == z
+    assert str(Local(opt)) == "^local[['opt']]" and mine.spelling == "^local[['opt']]['z1']"
+    assert spell_plain(mine) == '^local[opt].z1'                       # as a drawing spells it
+    assert spell_plain(Local(opt)(opt)) == '^local[opt].opt'           # a label, minted too
+    assert str(Copy()) == '^copy'                                      # no field, as before
+    assert pickle.loads(pickle.dumps(mine)) == mine
+
+
 def test_a_repr_says_which_namespace():
     assert repr(V(GetAttrKey('mesh'), GetAttrKey('nodes'))) == 'VarPath(.mesh.nodes)'
     assert repr(N(GetAttrKey('d1'))) == 'NodePath(.d1)'

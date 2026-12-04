@@ -225,6 +225,22 @@ def test_a_place_that_answers_is_spelt_minted_and_grouped_by_its_answers():
     assert 'm.body' in render_matrix_svg(g, groups=by_namespace())
 
 
+def test_a_purpose_holding_a_label_writes_it_as_the_picture_spells_it():
+    '''`Local(owner)`: two problems' copies of one place are two names, each written with
+    its owner spelt plainly, by the place's own answer.'''
+    from cottax.core import Local
+    opt, d = Dotted(('opt',)), Dotted(('d',))
+    g = graph_of(OrderedMap({
+        Dotted(('d', 'body')): Body((Dotted((Local(opt), 'u')), Dotted((Local(d), 'u'))),
+                                    (Dotted(('f',)),)),
+    }))
+    assert PlainFormat().notation(Local(opt)).template == 'local[opt]({})'
+    shown = xdsm_struct(g, formatter=PlainFormat())['shown_vars']
+    assert sorted(v for v, _ in shown.values() if v.startswith('local')) == [
+        'local[d](u)', 'local[opt](u)']
+    assert Local(opt) != Local(d) and Local(opt) == Local(Dotted(('opt',)))
+
+
 # ---------------------------------------------------------------- one answer per class
 
 def test_a_class_is_answered_once():

@@ -189,12 +189,18 @@ class NodeWriter[N: Label, V: Place](Frozen):
         return {'ref': ref}
 
     def value(self, obj: object) -> dict:
-        '''A dataclass as its class and fields, each a JSON scalar or such a value again.'''
+        '''A dataclass as its class and fields, each a JSON scalar or such a value again, or
+        a node name or a place of the graph's own classes, through its codec (`Local`'s
+        owner).'''
         if (cls := reference(type(obj))) is None:
             raise self.refuse(type(obj).__qualname__, 'a class with no module-level name')
         def field(v: object) -> Json:
             if v is None or isinstance(v, (bool, int, float, str)):
                 return v
+            if answer(LabelCodec, v, None) is self.label_codec is not None:
+                return {'label': self.label(v)}
+            if answer(PlaceCodec, v, None) is self.place_codec is not None:
+                return {'place': self.place(v)}
             if dataclasses.is_dataclass(v) and not isinstance(v, type):
                 return self.value(v)
             raise self.refuse(f'{type(obj).__qualname__} holding {type(v).__qualname__}',
@@ -243,7 +249,18 @@ class NodeReader[N: Label, V: Place](Frozen):
 
     def value(self, data: dict) -> Any:
         cls = self.resolve(data['class'])
-        return cls(**{k: self.value(v) if isinstance(v, dict) else v for k, v in data['fields'].items()})
+        return cls(**{k: self.field(v) for k, v in data['fields'].items()})
+
+    def field(self, data: Json) -> Any:
+        '''A value's field: a scalar as it stands, a node name or a place through its codec,
+        else a value again.'''
+        if not isinstance(data, dict):
+            return data
+        if 'label' in data:
+            return self.label(data['label'])
+        if 'place' in data:
+            return self.place(data['place'])
+        return self.value(data)
 
 
 # ---------------------------------------------------------------- names

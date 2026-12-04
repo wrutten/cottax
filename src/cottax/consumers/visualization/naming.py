@@ -19,13 +19,14 @@ type Notations = Mapping[type[Mint], Notation]
 
 def notation_of(notations: Notations, m: Mint, medium: str, otherwise: str) -> Notation:
     '''`m`'s notation in `medium` (`'plain'`, `'latex'`): the formatter's own along its class's
-    ancestry, else its `MintDrawing`'s, else `otherwise` around its spelling.'''
+    ancestry, else its `MintDrawing`'s, else `otherwise` around its spelling, a label it
+    holds spelled plainly: `local[opt](z1)`.'''
     for level in type(m).__mro__:
         if level in notations:
             return notations[level]
     if (drawing := answer(MintDrawing, m, None)) is not None:
         return getattr(drawing, medium)
-    return Around(otherwise.format(str(m).removeprefix('^')))
+    return Around(otherwise.format(m.spelled_with(spell_plain).removeprefix('^')))
 
 
 @answers(Copy)

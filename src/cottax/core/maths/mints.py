@@ -8,6 +8,7 @@ An optional capability of a place class: places work without it; a class registe
 '''
 import dataclasses
 from abc import abstractmethod
+from collections.abc import Callable
 from typing import Any
 
 from ..frozen import Answer, Frozen, answer
@@ -35,7 +36,14 @@ class Mint(Frozen):
         return hash((type(self), *(getattr(self, f.name) for f in dataclasses.fields(self))))
 
     def __str__(self) -> str:
-        return f'^{type(self).__name__.lower()}'
+        return self.spelled_with(str)
+
+    def spelled_with(self, spell: Callable[[Any], str]) -> str:
+        '''`^<its class>`, then each field it holds in brackets, written by `spell`: `^copy`,
+        `^local[opt]`. A drawing hands its plain spelling, so a label held is shown as the
+        picture names it.'''
+        held = ''.join(f'[{spell(getattr(self, f.name))}]' for f in dataclasses.fields(self))
+        return f'^{type(self).__name__.lower()}{held}'
 
     def __repr__(self) -> str:
         return str(self)
@@ -84,3 +92,12 @@ class Copy(Mint):
 
 class Closure(Mint):
     '''Where a closure of cuts binds: `^closure.<the cycle's first member>`.'''
+
+
+class Local(Mint):
+    '''A problem's own copy of a place, named after the problem that owns it:
+    `^local[<owner>].z`. Where `Copy` gives one copy per place, two problems' copies of one
+    place are two names here, and each says whose it is.'''
+
+    owner : Label
+    '''The label of the problem that owns the copy.'''

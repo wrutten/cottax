@@ -151,6 +151,22 @@ def test_a_dict_key_and_an_index_stay_two_segments():
     assert read_json(written(g)) == g
 
 
+def test_a_purpose_holding_a_node_name_writes_it_through_the_label_codec():
+    '''`Local(owner)`: the owner is a node name, written as one wherever the purpose is --
+    on a place, and on a node name.'''
+    from cottax.core import Local
+    opt, d1, z = (NodePath((DictKey('opt'),)), NodePath((DictKey('D1'),)),
+                  VarPath((DictKey('z1'),)))
+    g = graph_of({Local(opt)(opt): FunctionalNode((z,), (Local(opt)(z),)),
+                  Local(d1)(d1):   FunctionalNode((z,), (Local(d1)(z),))})
+    data = written(g)
+    assert data['nodes'][0]['name'][0] == {'mint': {
+        'class': 'cottax.core.maths.mints:Local',
+        'fields': {'owner': {'label': [{'dict': 'opt'}]}}}}
+    assert read_json(data) == g
+    assert pickle.loads(pickle.dumps(g)) == g
+
+
 @dataclasses.dataclass(frozen=True)
 class RowKey:
     '''A key kind of a study's own, registered once: walked, written as is, spelled.'''
