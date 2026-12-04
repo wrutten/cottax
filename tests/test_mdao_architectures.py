@@ -20,7 +20,9 @@ from cottax.consumers.architectures import (
     IDF, MDA, MDF, Analysis, Architecture, Bodies, Boxes, Coupled, Disciplines, IndividualFeasible,
     Monolithic, MultidisciplinaryFeasible, OnCycle, Simultaneous, Solves,
 )
-from cottax.consumers.architectures.architectures import body_of_problem, cuts_per_cycle_boxed, per_functional_cycle_boxed
+from cottax.consumers.architectures.architectures import (
+    body_of_problem, cuts_per_cycle_boxed, not_implicit, per_functional_cycle_boxed,
+)
 import purposes
 from cottax.pytree.path import NodePath, VarPath
 from cottax.relational import (
@@ -31,12 +33,12 @@ from cottax.consumers.architectures.cut_rules import (
 )
 from cottax.consumers.architectures import CloseFunctionalCycles, closed
 from cottax.relational.rewrites import FixedPointCut
-from cottax.relational.consumers.architectures import FixedPointClosing
+from cottax.relational.consumers.architectures import FixedPointClosing, NotEqualities
 from cottax.consumers.architectures.interface_types import At
 from cottax.consumers.visualization.sequencing import Run, Solve, entries
 from test_cutting import *
 from test_cutting import sellar, implicit, two_cycles, through_explicit     # the fixtures, by name
-from graphs import functional, graph_of
+from graphs import functional, graph_of, refusals
 
 
 # ================================================================ boxes
@@ -91,6 +93,59 @@ def test_one_folded_and_one_not_finds_nothing_and_the_proof_says_why(implicit):
         boxes = Solves((N('h1'),))
     g = (Plan(implicit) + Partial(GaussSeidel(), CLOSING, OPT)).graph
     assert [type(v).__name__ for v in Executable.check(g)] == ['SeveralOutermost']
+
+
+class Named(Boxes):
+    '''Boxes that know their members, as a part will: each named problem folded with the
+    function nodes named for it, and no reading asked of it. Any other problem is asked of
+    its reading.'''
+    bodies : OrderedMap
+
+    def folded(self, graph):
+        return tuple(p for p in graph.nodes if p in self.bodies)
+
+    def body(self, graph, problem):
+        return self.bodies[problem] if problem in self.bodies else body_of_problem(graph, problem)
+
+    def not_implicit(self, graph, problem):
+        return () if problem in self.bodies else not_implicit(graph, problem)
+
+    def __repr__(self) -> str:
+        return 'named'
+
+
+class MDFOverNamed(MDF):
+    held : OrderedMap
+
+    @property
+    def boxes(self) -> Boxes:
+        return Named(self.held)
+
+
+def test_boxes_that_answer_for_themselves_are_asked_by_every_caller():
+    '''`P1` optimises: no implicit model, so its reading refuses it as a box, and its
+    reading's body is only `Q1`, the owner of what it reads. Boxes naming it with `D1` and
+    `Q1` are asked instead -- by the check, by the cut over the boxes (one box now, cut on
+    `y2` alone), and by the nesting, which puts `h1`, whose body `D1` lies in `P1`'s, in `P1`.'''
+    g = graph_of(OrderedMap({
+        OPT     : optimise(V('f'), (V('z'),)),
+        D1      : call(['z', 'x', 'y1', 'y2'], ['r1']),
+        N('h1') : root_find((V('r1'),), (V('y1'),)),
+        N('P1') : optimise(V('q1'), (V('x'),)),
+        N('Q1') : call(['x', 'y1'], ['q1']),
+        D2      : call(['z', 'y1'], ['y2']),
+        N('obj'): call(['z', 'y1', 'y2'], ['f']),
+    }))
+    held = OrderedMap({N('P1'): (D1, N('Q1'))})
+    assert body_of_problem(g, N('P1')) == (N('Q1'),)
+    assert [type(v) for v in refusals(mdf(), g)] == [NotEqualities]
+    scope = Nesting.of(g).interior(OPT)
+    assert per_functional_cycle_boxed(scope, Disciplines(), GaussSeidel()) == \
+        ({V('x'): (D1,), V('y2'): (D1,)},)
+    assert per_functional_cycle_boxed(scope, Named(held), GaussSeidel()) == ({V('y2'): (D1,)},)
+    built = (Plan(g) + MDFOverNamed(GaussSeidel(), CLOSING, OPT, held)).graph
+    assert built.within[N('h1')] == N('P1')
+    Executable.prove(built)
 
 
 def test_a_fixed_point_folds_as_a_root_find_does():

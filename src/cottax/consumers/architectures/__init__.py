@@ -19,8 +19,10 @@ interface                        (ModelReading, what a problem is to an architec
  ||          ||                   `ModelReading` answers it)
  \/          \/
 architectures                    (Architecture, its two scopes Monolithic and Coupled, the
- ||                               four levels and their finals MDF, IDF, SAND, MDA; Boxes:
- ||                               Bodies, Disciplines, Solves; Resolution)
+ ||                               four levels and their finals MDF, IDF, SAND, MDA; Boxes,
+ ||                               each box's body and whether it may be one; ByReading,
+ ||                               both asked of the problem's ModelReading: Bodies,
+ ||                               Disciplines, Solves; Resolution)
  \/
 part <-- declaration.interface   (part: Architecting, the four as a surface's methods, closed
                                   by the closing it holds)
@@ -35,7 +37,7 @@ from .closing import CloseFunctionalCycles, closed
 from .combine import Combine
 from .part import Architecting
 from .architectures import (
-    IDF, MDA, MDF, SAND, Analysis, Architecture, Bodies, Boxes, Coupled, Disciplines,
+    IDF, MDA, MDF, SAND, Analysis, Architecture, Bodies, Boxes, ByReading, Coupled, Disciplines,
     IndividualFeasible, Monolithic, MultidisciplinaryFeasible, OnCycle, Resolution, Simultaneous,
     Solves,
 )
@@ -44,6 +46,6 @@ __all__ = [
     'Architecture', 'Monolithic', 'Coupled',
     'MultidisciplinaryFeasible', 'IndividualFeasible', 'Simultaneous', 'Analysis',
     'MDF', 'IDF', 'SAND', 'MDA',
-    'Boxes', 'Bodies', 'Disciplines', 'Solves', 'OnCycle', 'Resolution',
+    'Boxes', 'ByReading', 'Bodies', 'Disciplines', 'Solves', 'OnCycle', 'Resolution',
     'AtFirstMember', 'closed', 'CloseFunctionalCycles', 'Combine', 'Architecting',
 ]

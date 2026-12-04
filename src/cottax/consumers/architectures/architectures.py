@@ -146,11 +146,32 @@ class Resolution[N: Label, V: Place](Frozen):
 # ---------------------------------------------------------------- which solves are boxes
 
 class Boxes[N: Label, V: Place](Frozen):
-    '''Which problems of the graph handed are seen as one function each.'''
+    '''Which problems of the graph handed are seen as one function each, and what each box
+    holds: the problem's body, and whether it may stand as a box at all. `ByReading` asks
+    the problem's `ModelReading`; a box that knows its own members answers itself.'''
 
     @abstractmethod
     def folded(self, graph: Graph[N, V]) -> tuple[N, ...]:
         '''The problems to fold, in binding order.'''
+
+    @abstractmethod
+    def body(self, graph: Graph[N, V], problem: N) -> tuple[N, ...]:
+        '''The function nodes boxed with `problem`.'''
+
+    @abstractmethod
+    def not_implicit(self, graph: Graph[N, V], problem: N) -> tuple[Violation, ...]:
+        '''Why `problem` cannot stand as a box here; nothing if it can.'''
+
+
+class ByReading[N: Label, V: Place](Boxes[N, V]):
+    '''Each problem asked through its `ModelReading`: its body the function nodes that are
+    its own, and a box where it is an implicit model in its own language.'''
+
+    def body(self, graph: Graph[N, V], problem: N) -> tuple[N, ...]:
+        return body_of_problem(graph, problem)
+
+    def not_implicit(self, graph: Graph[N, V], problem: N) -> tuple[Violation, ...]:
+        return not_implicit(graph, problem)
 
 
 # ---------------------------------------------------------------- the skeleton
@@ -177,8 +198,9 @@ def check_nothing_nested(op: 'Architecture', graph: Graph) -> Iterator[Violation
 
 def check_implicit_models(op: 'Architecture', graph: Graph) -> Iterator[Violation]:
     '''
-    - An implicit model in its own language (`ModelReading.not_implicit`); where the final
-      combines what is declared, combining as the top does
+    - A box, as the final's boxes answer (`Boxes.not_implicit`; under `ByReading` an
+      implicit model in its own language); where the final combines what is declared,
+      combining as the top does
     - No two bodies share a node, unless one problem lies wholly inside the other's body
       (`inside`), where it is nested
     Asked of the graph without the design, nothing nested.
@@ -188,7 +210,7 @@ def check_implicit_models(op: 'Architecture', graph: Graph) -> Iterator[Violatio
     free = Graph(graph.subgraph(n for n in graph.nodes if n not in own).definitions)
     bodies: dict = {}
     for p in enclosers(free.definitions):
-        if refused := not_implicit(free, p):
+        if refused := op.boxes.not_implicit(free, p):
             yield from refused
             continue
         if op.combines_declared and ((kind := combines_as(graph[p])) is None
@@ -196,7 +218,7 @@ def check_implicit_models(op: 'Architecture', graph: Graph) -> Iterator[Violatio
             yield NotCombinable(str(p), _spelled(kind), repr(op),
                                 ', '.join(map(str, op.design)) or 'a closure')
             continue
-        bodies[p] = body_of_problem(free, p)
+        bodies[p] = op.boxes.body(free, p)
     yield from shared_bodies(free, bodies)
 
 
@@ -280,7 +302,7 @@ class Architecture[N: Label, V: Place](Composite[N, V]):
         before anything is cut; none where the final combines declared problems.'''
         if self.combines_declared:
             return ()
-        pairs = inside(scope, {p: body_of_problem(scope, p) for p in enclosers(scope.definitions)})
+        pairs = inside(scope, {p: self.boxes.body(scope, p) for p in enclosers(scope.definitions)})
         return tuple(Nest(i, o) for i, o in pairs.items())
 
     def resolution(self, graph: Graph[N, V]) -> Resolution[N, V]:
@@ -506,7 +528,7 @@ def cuts_per_cycle_boxed[N: Label, V: Place](graph: Graph[N, V], boxes: Boxes[N,
     as a reader, those that read the variable -- under `check_implicit_models` always its
     body, since a problem reads nothing from outside its box. In the graph's own names.
     '''
-    bodies = {p: body_of_problem(graph, p) for p in enclosers(graph.definitions)}
+    bodies = {p: boxes.body(graph, p) for p in enclosers(graph.definitions)}
     pairs  = inside(graph, bodies)
     trees: dict = {}
     for p in enclosers(graph.definitions):
@@ -534,7 +556,7 @@ def per_functional_cycle_boxed[N: Label, V: Place](graph: Graph[N, V], boxes: Bo
 # ---------------------------------------------------------------- the boxes
 
 
-class Bodies[N: Label, V: Place](Boxes[N, V]):
+class Bodies[N: Label, V: Place](ByReading[N, V]):
     '''None: the function nodes alone are seen.'''
 
     def folded(self, graph: Graph[N, V]) -> tuple[N, ...]:
@@ -544,7 +566,7 @@ class Bodies[N: Label, V: Place](Boxes[N, V]):
         return 'bodies'
 
 
-class Disciplines[N: Label, V: Place](Boxes[N, V]):
+class Disciplines[N: Label, V: Place](ByReading[N, V]):
     '''Every problem of the graph handed -- a discipline under `check_implicit_models`,
     and under an architecture every implicit model in its scope.'''
 
@@ -555,7 +577,7 @@ class Disciplines[N: Label, V: Place](Boxes[N, V]):
         return 'disciplines'
 
 
-class Solves[N: Label, V: Place](Boxes[N, V]):
+class Solves[N: Label, V: Place](ByReading[N, V]):
     '''These, by name.'''
 
     names : tuple[N, ...]
