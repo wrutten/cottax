@@ -417,7 +417,7 @@ def with_solvers(model: cx.Declared, differences: bool = False, strict: bool = T
     '''`model` with every problem answered by the shipped solvers, and with `differences` the
     system subproblem by SLSQP over finite differences.'''
     if differences:
-        model = (model + flat.assign(SYSTEM, cx.ConstrainedMinimisation(steps=False))
+        model = (model + flat.assign(SYSTEM, cx.ConstrainedMinimisation)
                  + flat.implement({SYSTEM: cx.ScipyMinimize(jacobian=FiniteDifferences(),
                                                             tol=system_tol, strict=system_strict)}))
     tight = dict(rtol=1e-12, atol=1e-12, max_steps=1000)

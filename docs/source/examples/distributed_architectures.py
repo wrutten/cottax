@@ -46,7 +46,8 @@ import cottax.assemblies.jax as cx
 from cottax.assemblies.jax import flat
 from cottax.core import ConditionalNode
 from cottax.core.frozen import OrderedMap
-from cottax.core.maths.plan import Combine, Cut, Delete, Insert, Nest, Rename
+from cottax.core.plan import Cut, Delete, Insert, Nest, Rename
+from cottax.consumers.architectures import Combine
 from cottax.relational import Determine, Undetermine
 
 from sellar_helpers import (
