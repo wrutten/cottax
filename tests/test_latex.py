@@ -65,6 +65,52 @@ def test_a_row_of_n2_panels_fills_the_page(sellar, tmp_path):
     assert text.count('(a)') == 1 and 'UT' in text                   # Cut, in small caps
 
 
+def test_rows_of_unequal_width_centre_on_the_widest(sellar, tmp_path):
+    '''`justify='center'` sets a narrower row midway under the widest; 'left' flush left.'''
+    import re
+    from cottax.consumers.visualization.latex import matrix as lm
+    rows = [[(sellar, {'cell': 30.0})], [(sellar, {'cell': 10.0})]]
+    starts = {}
+    for justify in ('left', 'center'):
+        [svg] = lm.save_rows(rows, tmp_path / justify, justify=justify, legend=False,
+                             formats=('svg',))
+        text = svg.read_text()
+        starts[justify] = [float(x) for x in re.findall(r'<g transform="translate\(([\d.]+),', text)]
+        width = float(text.split('width="', 1)[1].split('"', 1)[0])
+    assert starts['left'] == [0.0, 0.0]
+    wide = lm.to_svg(sellar, cell=30.0).size[0]
+    narrow = lm.to_svg(sellar, cell=10.0).size[0]
+    assert starts['center'][0] == 0.0
+    assert starts['center'][1] == pytest.approx((wide - narrow) / 2, abs=0.01)
+    assert width == pytest.approx(wide, abs=1)
+    with pytest.raises(ValueError):
+        lm.save_rows(rows, tmp_path / 'x', justify='right', formats=('svg',))
+
+
+def test_a_key_is_sectioned_by_the_panels_that_draw_each_entry_and_drawn_alone(sellar, tmp_path):
+    '''`sections` puts each subsystem under the first title whose test takes the panels
+    drawing it; `save_key` draws the same key without the panels, as wide as the widest.'''
+    import re
+    from cottax.consumers.visualization.latex import matrix as lm
+    half = graph_of(OrderedMap({N('d1'): call(['z', 'y2'], ['y1'])}))
+    rows = [[(sellar, {'groups': {'one': [N('d1')], 'two': [N('d2')]}, 'cell': 20.0})],
+            [(half, {'groups': {'one': [N('d1')]}, 'cell': 20.0})]]
+    sections = [('Specific', lambda at: len(at) == 1), ('Shared', lambda at: len(at) > 1)]
+    [row] = lm.save_rows(rows, tmp_path / 'row', sections=sections, formats=('svg',))
+    [alone] = lm.save_key(rows, tmp_path / 'key', sections=sections, formats=('svg',))
+    for svg in (row, alone):
+        words = re.findall(r'>([^<>]+)</text>', svg.read_text())
+        assert words[-4:] == ['Specific', 'two', 'Shared', 'one']
+    text = alone.read_text()
+    assert '<g transform' not in text                                 # no panel
+    width = float(text.split('width="', 1)[1].split('"', 1)[0])
+    assert width == pytest.approx(lm.to_svg(*rows[0][0][:1], **rows[0][0][1]).size[0], abs=1)
+    [wide] = lm.save_key([[rows[0][0], rows[0][0]]], tmp_path / 'wide', formats=('svg',))
+    gutter = 2.0 * 7.0 * lm.PX_PER_PT                                # a row: its panels and gutter
+    assert float(wide.read_text().split('width="', 1)[1].split('"', 1)[0]) == pytest.approx(
+        2 * width + gutter, abs=1)
+
+
 def test_a_dark_strip_and_row_set_their_ops_and_labels_in_the_styles_ink(sellar, tmp_path):
     from cottax.consumers.visualization.latex import matrix as lm
     from cottax.consumers.visualization.style import DARK
