@@ -4,7 +4,10 @@ name or read from a caller's structures, as a surface's methods.'''
 from collections.abc import Callable, Collection, Iterator, Mapping
 from typing import Any
 
-from ...core import Label, Minting, Graph, Place, PlaceToPlace, Rules, owns_inside, Dependencies
+from ...core import (
+    Label, Local, Minting, Graph, Place, PlaceToPlace, Rules, owns_inside, Dependencies, mint_of,
+    unminted,
+)
 from ...core.conditional import AssignByRule, DriverChoice, role_placements
 from ...core.conditional import ConditionItself, DriverFamily, Role
 from ...core.frozen import AbstractVar, OrderedMap, answer
@@ -89,7 +92,8 @@ class Running(Part):
     A model run on values written by name (`values`) or read from a caller's structures
     (`read_from`), each keyed by `Inputs` or a driver's role: `run(model, values, read_from)`,
     through `valued`. A datum of a per-unknown role is read in a structure at its unknown's
-    place, or, the unknown a copy by this surface's `copies`, at what it copies.
+    place, or, the unknown a copy by this surface's `copies` or a problem's own copy (`Local`),
+    at what it copies.
     '''
 
     copies : AbstractVar[PlaceToPlace]
@@ -131,10 +135,11 @@ class Running(Part):
 
     def _at(self, graph: Graph) -> Callable[[Any], Any]:
         '''Where an unknown's datum sits in a structure: at what it copies, by this surface's
-        `copies`, else at the unknown itself.'''
+        `copies` or as a problem's own copy (`Local`), else at the unknown itself.'''
         copied = {self.copies(p): p for p in graph.variables
                   if answer(Minting, p, None) is not None}
-        return lambda unknown: copied.get(unknown, unknown)
+        own = {p: unminted(p) for p in graph.variables if isinstance(mint_of(p), Local)}
+        return lambda unknown: copied.get(unknown, own.get(unknown, unknown))
 
     def _slot[N: Label, V: Place](self, graph: Graph[N, V], table: tuple[Slot[V, N], ...], key: type, written: Any) -> V:
         '''The open slot of `table` a name written under `key` gives: an input itself, or the

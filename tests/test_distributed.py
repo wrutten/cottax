@@ -292,3 +292,14 @@ def test_the_surface_writes_each_preset_with_its_own_closing_linking_and_reading
     assert flat.alc(ALC_PARTS, 'opt', relaxing=Penalising(phi, (W, V)), update=UPDATE,
                     scalarising=FOLD) == alc()
     assert repr(co()) == "co(parts(['subproblem_1'], ['subproblem_2']), ['opt'], penalising('phi'), co2)"
+
+
+def test_a_problems_own_copy_starts_where_what_it_copies_is_read():
+    '''`read_from` reads a `Local` copy's start at what it copies, as a `^copy`'s.'''
+    model = declared() + co(2) + flat.drive(cx.ScipyMinimize(), cx.Picard(), cx.Newton())
+    state = {'z1': 5.0, 'z2': 2.0, 'x1': 1.0, 'y1': 1.5, 'y2': 2.5}
+    sources = flat.assess(model, read_from={cx.Start: state}).sources
+    for owner, v in ((SUB1, 'z1'), (SUB2, 'z2'), (OPT, 'x1'), (OPT, 'y2')):
+        copy = flat.place(cx.Purpose(Local(owner))(v))
+        assert sources[flat.place(cx.start(copy))] == (
+            f"read_from[Start] at VarPath(['{v}']), for {copy!r}")
