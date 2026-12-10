@@ -64,10 +64,10 @@ def check_cuts(op: 'FixedPointCut') -> Iterator[Violation]:
     '''Something is cut, and no variable twice: two copies of one place would assume two
     values for it.'''
     if not op.cuts:
-        yield NothingCut()
+        yield NothingCut(op.spelled)
         return
     if dupes := tuple(dict.fromkeys(v for v in op.vars if op.vars.count(v) > 1)):
-        yield CutTwice(dupes)
+        yield CutTwice(dupes, op.made)
 
 
 class FixedPointCut[N: Label, V: Place](Composite[N, V]):
@@ -81,6 +81,7 @@ class FixedPointCut[N: Label, V: Place](Composite[N, V]):
     '''Where the problem closing the cuts is bound -- a binding of its own.'''
 
     checks = (check_cuts,)
+    spelled, made = 'fixed_point_cut', 'closure'     # how a refusal names the op and its node
 
     @property
     def vars(self) -> tuple[V, ...]:
@@ -106,7 +107,19 @@ class FixedPointCut[N: Label, V: Place](Composite[N, V]):
 
     def __repr__(self) -> str:
         cut = ', '.join(f'{v}->{m}' for v, m in zip(self.vars, self.copies))
-        return f'fixed_point_cut({cut} @ {self.at})'
+        return f'{self.spelled}({cut} @ {self.at})'
+
+
+class LinkCut[N: Label, V: Place](FixedPointCut[N, V]):
+    '''
+    Several cuts linking problems: the readers given read a copy of each place, and a
+    condition at `at` holds `copy = place` per cut, owning the copies -- `FixedPointCut`'s
+    graph, read as a link. The condition is no closure: the preset combines it into the
+    problem the copies belong to, where it is held (a target, CO1) or relaxed by `Relax`
+    (CO2, ATC, ALC). Its own name, so a plan says which of the two it records.
+    '''
+
+    spelled, made = 'link_cut', 'link'
 
 
 # ---------------------------------------------------------------- relations, relaxed
@@ -291,13 +304,15 @@ class FoldsMaximised(Violation):
 
 
 class NothingCut(Violation):
+    op : str
     error    = ValueError
-    template = 'fixed_point_cut(): nothing cut'
+    template = '{op}(): nothing cut'
 
 class CutTwice(Violation):
     places : tuple
+    made   : str
     error    = ValueError
-    template = ('{places!r} is cut twice in one closure -- two copies of one place would '
+    template = ('{places!r} is cut twice in one {made} -- two copies of one place would '
                 'assume two values for it')
 
 

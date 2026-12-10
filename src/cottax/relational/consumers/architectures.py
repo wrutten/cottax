@@ -1,18 +1,21 @@
 '''Registers how an architecture places a relational condition (`ModelReading`), with why one
 is no implicit model; offers its closing, `FixedPointClosing`, each group of cuts closed by a
-`FixedPointCut`; its relaxing, `Penalising`, a penalty body handed in and built by `Relax`;
+`FixedPointCut`; its linking, `LocalLinking`, each group linked by a `LinkCut` to copies
+named after their owner; its relaxing, `Penalising`, a penalty body handed in and built by `Relax`;
 and its scalarising, `WeightedScalarising`, a fold body handed in and built by `Scalarise`.'''
 
-from ...core import Cut, FunctionalNode, Label, Place, PlaceToPlace, Violation, Dependencies
+from ...core import Cut, FunctionalNode, Label, Local, Place, PlaceToPlace, Violation, Dependencies
 from ...consumers.architectures.interface_types import ToCut
 from ...core.frozen import answers, choice
 from ...core.realisation import Implementation
-from ...consumers.architectures.interface import Closing, ModelReading, Relaxing, Scalarising
+from ...consumers.architectures.interface import (
+    Closing, Linking, ModelReading, Relaxing, Scalarising,
+)
 from ...consumers.architectures.interface_types import At
 from ..classification import is_equalities
 from ..mints import Discrepancy, Weighted, Weights
 from ..relational_condition import RelationalCondition
-from ..rewrites import FixedPointCut, Relax, Scalarise
+from ..rewrites import FixedPointCut, LinkCut, Relax, Scalarise
 
 
 @answers(RelationalCondition)
@@ -62,6 +65,23 @@ class FixedPointClosing[N: Label, V: Place](Closing[N, V]):
 
     def __repr__(self) -> str:
         return f'closing({self.copies!r}, {self.at!r})'
+
+
+@choice(Linking)
+class LocalLinking[N: Label, V: Place](Linking[N, V]):
+    '''Each group linked as one `LinkCut`: the owner's copy of a place is `^local[<owner>].<place>`,
+    and the condition holding the copies is bound at `^local[<owner>].<owner>`, so two owners'
+    copies of one place, and their links, never share a name.'''
+
+    def __call__(self, owner: N, group: ToCut[N, V]) -> LinkCut[N, V]:
+        return LinkCut(tuple(Cut(var, readers, Local(owner)) for var, readers in group.items()),
+                       self.bound_at(owner, group))
+
+    def bound_at(self, owner: N, group: ToCut[N, V]) -> N:
+        return Local(owner)(owner)
+
+    def __repr__(self) -> str:
+        return 'local_linking()'
 
 
 @choice(Relaxing)

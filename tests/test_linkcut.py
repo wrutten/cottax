@@ -1,0 +1,166 @@
+'''
+`LinkCut` (`relational/rewrites.py`), `LocalLinking` (`relational/consumers/architectures.py`)
+and the groups a distributed architecture links (`consumers/architectures/links.py`).
+
+The groups are asked of Sellar after the parts are built, each part built here by hand as the
+recipes in `docs/source/examples/distributed_architectures.py` build their subproblems; the cut
+sets they give are the recipes' own (CO `:138`-`:142`, ATC `:261`-`:264`, ALC `:335`-`:337`),
+with `^local[<owner>]` in place of `Copy`, `Copy1` and `Copy2`.
+'''
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'docs' / 'source' / 'examples'))
+
+import cottax.assemblies.jax as cx                                     # noqa: E402
+from cottax.core import Dependencies, Local, violations                # noqa: E402
+from cottax.core.plan import Cut, Delete                               # noqa: E402
+from cottax.consumers.architectures import Combine                     # noqa: E402
+from cottax.consumers.architectures.links import (                     # noqa: E402
+    not_produced, reads_of, targets,
+)
+from cottax.relational import (                                        # noqa: E402
+    Determine, Eq, FixedPointCut, LinkCut, Relation, Undetermine,
+)
+from cottax.relational.consumers.architectures import LocalLinking     # noqa: E402
+from cottax.relational.rewrites import CutTwice, NothingCut            # noqa: E402
+from sellar_helpers import (                                           # noqa: E402
+    BOUND_NODES, D1_NODE, D2_NODE, F1_NODE, F2_NODE, F_NODE, G1_NODE, G2_NODE,
+    SUBPROBLEM_1, SUBPROBLEM_2, SYSTEM, sellar, x1, y1, y2, z1, z2,
+)
+from cottax.assemblies.jax import flat                                 # noqa: E402
+
+G1_FN, G2_FN = flat.node('G1'), flat.node('G2')
+LINK = LocalLinking()
+
+
+def part(name, *requirements, unknowns=()):
+    '''A subproblem as R38 builds one: its requirements combined at `name`, then given its
+    unknowns. A part of one requirement and no unknowns is that requirement, as it stands.'''
+    ops = (Combine(name, requirements, cx.RelationalCondition),) if len(requirements) > 1 else ()
+    return ops + ((Determine(name, tuple(unknowns)),) if unknowns else ())
+
+
+def built(*ops):
+    model = sellar()
+    for op in ops:
+        model = model + op
+    return model.graph
+
+
+def as_sets(group):
+    return {v: set(readers) for v, readers in group.items()}
+
+
+# ---------------------------------------------------------------- the op
+
+def test_a_link_cut_is_a_fixed_point_cut_s_graph_under_its_own_name():
+    cuts = (Cut(y2, (D1_NODE, F2_NODE), Local(SYSTEM)), Cut(y1, (D2_NODE, F1_NODE), Local(SYSTEM)))
+    link, closure = LinkCut(cuts, Local(SYSTEM)(SYSTEM)), FixedPointCut(cuts, Local(SYSTEM)(SYSTEM))
+    assert link.apply(sellar().graph) == closure.apply(sellar().graph)
+    assert repr(link) == repr(closure).replace('fixed_point_cut', 'link_cut')
+    assert repr(link).startswith('link_cut(')
+
+
+def test_a_link_cut_refuses_as_a_closure_does_in_its_own_words():
+    cut = Cut(y2, (D1_NODE,), Local(SYSTEM))
+    (nothing,) = violations(LinkCut, (), SYSTEM)
+    (twice,)   = violations(LinkCut, (cut, cut), SYSTEM)
+    assert isinstance(nothing, NothingCut) and nothing.message == 'link_cut(): nothing cut'
+    assert isinstance(twice, CutTwice) and 'cut twice in one link' in twice.message
+    with pytest.raises(ValueError, match='cut twice in one closure'):
+        FixedPointCut((cut, cut), SYSTEM)
+
+
+# ---------------------------------------------------------------- the linking
+
+def test_local_linking_names_the_copies_and_the_link_after_the_owner():
+    '''Two owners' copies of one place are two names, and so are their links.'''
+    graph = built(Undetermine(SYSTEM), Determine(SYSTEM, (z1, z2, x1)))
+    one = LINK(SUBPROBLEM_1, {z1: (D1_NODE,)})
+    two = LINK(SUBPROBLEM_2, {z1: (D2_NODE,)})
+    g = two.apply(one.apply(graph))
+    assert one.copies == (Local(SUBPROBLEM_1)(z1),) and two.copies == (Local(SUBPROBLEM_2)(z1),)
+    assert one.at == LINK.bound_at(SUBPROBLEM_1, {}) == Local(SUBPROBLEM_1)(SUBPROBLEM_1)
+    assert str(one.copies[0]) != str(two.copies[0]) and one.at != two.at
+    assert g[one.at].condition.relations == (Relation(Local(SUBPROBLEM_1)(z1), z1, Eq),)
+    assert g[one.at].owns == one.copies
+    owner = Dependencies.of(g).owner
+    assert owner[Local(SUBPROBLEM_2)(z1)] == two.at
+    assert set(g.readers[Local(SUBPROBLEM_1)(z1)]) == {D1_NODE}
+    assert repr(LINK) == 'local_linking()'
+
+
+# ---------------------------------------------------------------- the groups, per preset
+
+CO_PARTS = {SUBPROBLEM_1: (D1_NODE, G1_FN, SUBPROBLEM_1), SUBPROBLEM_2: (D2_NODE, G2_FN, G2_NODE)}
+SPLIT_PARTS = {SUBPROBLEM_1: (D1_NODE, F1_NODE, G1_FN, SUBPROBLEM_1),
+               SUBPROBLEM_2: (D2_NODE, F2_NODE, G2_FN, G2_NODE)}
+'''Each part's members: its problem, and what it holds. Part 2 is its one requirement.'''
+
+
+@pytest.fixture
+def co_parts():
+    '''CO: the top keeps `z` and `F1`, `F2`, `F`; part 1 owns `x1`.'''
+    return built(Undetermine(SYSTEM), Determine(SYSTEM, (z1, z2)),
+                 *part(SUBPROBLEM_1, G1_NODE, BOUND_NODES['x1'], unknowns=(x1,)),
+                 *part(SUBPROBLEM_2, G2_NODE))
+
+
+@pytest.fixture
+def atc_parts():
+    '''ATC: the top keeps `z` alone, each part its discipline, term and constraint.'''
+    return built(Undetermine(SYSTEM), Determine(SYSTEM, (z1, z2)), Delete((F_NODE,)),
+                 *part(SUBPROBLEM_1, G1_NODE, BOUND_NODES['x1'], unknowns=(x1,)),
+                 *part(SUBPROBLEM_2, G2_NODE))
+
+
+@pytest.fixture
+def alc_parts():
+    '''ALC: no top; `z` goes to part 1 with `x1` (R21).'''
+    return built(Undetermine(SYSTEM), Delete((SYSTEM, F_NODE)),
+                 *part(SUBPROBLEM_1, G1_NODE, BOUND_NODES['z1'], BOUND_NODES['z2'],
+                       BOUND_NODES['x1'], unknowns=(z1, z2, x1)),
+                 *part(SUBPROBLEM_2, G2_NODE))
+
+
+def test_co_links_the_recipe_s_cuts(co_parts):
+    '''`co`, `:138`-`:142`: the top's targets of `y1`, `y2` and `x1`, each part's `z`.'''
+    top = {**targets(co_parts, CO_PARTS[SUBPROBLEM_1]), **targets(co_parts, CO_PARTS[SUBPROBLEM_2])}
+    assert as_sets(top) == {y2: {D1_NODE, F2_NODE}, y1: {D2_NODE, F1_NODE}, x1: {F1_NODE}}
+    own = {p: reads_of(co_parts, members, (z1, z2)) for p, members in CO_PARTS.items()}
+    assert as_sets(own[SUBPROBLEM_1]) == {z1: {D1_NODE}, z2: {D1_NODE}}
+    assert as_sets(own[SUBPROBLEM_2]) == {z1: {D2_NODE}, z2: {D2_NODE}}
+    g = co_parts
+    for owner, group in ((SYSTEM, top), *own.items()):
+        g = LINK(owner, group).apply(g)
+    for owner, group in ((SYSTEM, top), *own.items()):
+        for v, readers in group.items():
+            assert set(g.readers[Local(owner)(v)]) == set(readers)
+
+
+def test_atc_links_the_recipe_s_cuts(atc_parts):
+    '''`atc`, `:261`-`:264`: the top's targets of `y1` and `y2`, each part's `z`.'''
+    top = {**targets(atc_parts, SPLIT_PARTS[SUBPROBLEM_1]),
+           **targets(atc_parts, SPLIT_PARTS[SUBPROBLEM_2])}
+    assert as_sets(top) == {y2: {D1_NODE}, y1: {D2_NODE}}
+    own = {p: reads_of(atc_parts, members, (z1, z2)) for p, members in SPLIT_PARTS.items()}
+    assert as_sets(own[SUBPROBLEM_1]) == {z1: {D1_NODE}, z2: {D1_NODE}}
+    assert as_sets(own[SUBPROBLEM_2]) == {z1: {D2_NODE}, z2: {D2_NODE, F2_NODE}}
+
+
+def test_alc_links_the_recipe_s_cuts(alc_parts):
+    '''`alc`, `:335`-`:337`: each part's copy of every linking place it reads.'''
+    copies = {p: not_produced(alc_parts, members) for p, members in SPLIT_PARTS.items()}
+    assert as_sets(copies[SUBPROBLEM_1]) == {y2: {D1_NODE}}
+    assert as_sets(copies[SUBPROBLEM_2]) == {y1: {D2_NODE}, z1: {D2_NODE}, z2: {D2_NODE, F2_NODE}}
+    g = alc_parts
+    for owner, group in copies.items():
+        g = LINK(owner, group).apply(g)
+    # with its link, part 2 reads the linking places only where it holds its copies to them
+    link = LINK.bound_at(SUBPROBLEM_2, {})
+    left = not_produced(g, (*SPLIT_PARTS[SUBPROBLEM_2], link))
+    assert left.keys() == copies[SUBPROBLEM_2].keys() and set(left.values()) == {(link,)}

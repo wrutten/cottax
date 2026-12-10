@@ -3,8 +3,9 @@ Interface for the architectures.
 
 1. How a problem is placed: `ModelReading`, three questions, registered per condition class
 2. How a group of cuts is closed: `Closing`, chosen
-3. How relations are relaxed into an objective: `Relaxing`, chosen
-4. How a problem's objectives become one: `Scalarising`, chosen
+3. How a problem is linked to places it does not own: `Linking`, chosen
+4. How relations are relaxed into an objective: `Relaxing`, chosen
+5. How a problem's objectives become one: `Scalarising`, chosen
 
 ```
 ModelReading  not_implicit(graph, problem)      why it is not an implicit model: refusals, none if it is
@@ -13,6 +14,8 @@ ModelReading  not_implicit(graph, problem)      why it is not an implicit model:
               join(condition, other)            the one condition stating both: what `Combine` folds by
 Closing       __call__(cycle, group)            the op closing a group of cuts on a cycle
               bound_at(cycle, group)            the node name of the problem that op binds
+Linking       __call__(owner, group)            the op giving `owner` a copy of each place in a group
+              bound_at(owner, group)            the node name of the condition holding the copies
 Relaxing      __call__(into, place, pairs,      the op minimising a penalty over the pairs in
                        sources)                 `into`, their relations taken off `sources`
 Scalarising   __call__(problem, place)          the op folding the problem's objectives into one
@@ -91,6 +94,27 @@ class Closing[N: Label, V: Place](Frozen, Choice):
         '''Where that op binds the problem closing `group`.'''
 
 
+class Linking[N: Label, V: Place](Frozen, Choice):
+    '''
+    How a problem is linked to what it does not own: the op giving `owner` its own copy of
+    each place in a group, read in place of the place by the readers the group names, and a
+    condition holding each copy to its place -- one the preset combines into `owner`, to be
+    held or relaxed. (i.e. conventionally a link cut, the copies named after `owner`)
+
+    Handed in as:
+
+    a distributed preset's `linking`, e.g. `cx.flat.co(parts, linking=cx.linking)`.
+    '''
+
+    @abstractmethod
+    def __call__(self, owner: N, group: ToCut[N, V]) -> GraphOp[N, V]:
+        '''The op linking `owner` to `group`: a copy per place, read by its readers.'''
+
+    @abstractmethod
+    def bound_at(self, owner: N, group: ToCut[N, V]) -> N:
+        '''Where that op binds the condition holding the copies to their places.'''
+
+
 class Relaxing[N: Label, V: Place](Frozen, Choice):
     '''
     How relations are relaxed: the op that has a problem minimise a penalty over pairs of
@@ -127,4 +151,4 @@ class Scalarising[N: Label, V: Place](Frozen, Choice):
         `place`).'''
 
 
-__all__ = ['ModelReading', 'Closing', 'Relaxing', 'Scalarising']
+__all__ = ['ModelReading', 'Closing', 'Linking', 'Relaxing', 'Scalarising']
