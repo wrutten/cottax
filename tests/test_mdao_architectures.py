@@ -486,7 +486,7 @@ def test_a_requirement_the_design_reaches_is_absorbed(sellar):
 
 def bare_sellar():
     '''Sellar's top bare, over `z` and relating nothing; its objective stated as two terms
-    beside it, and its constraint as a requirement.'''
+    beside it, and its constraint and a bound on `z` as requirements.'''
     return graph_of(OrderedMap({
         OPT      : RelationalCondition((), (), (V('z'),), ()),
         D1       : call(['z', 'y2'], ['y1']),
@@ -497,19 +497,22 @@ def bare_sellar():
         N('min1'): RelationalCondition((), (Objective(V('f1'), Min),), (), ()),
         N('min2'): RelationalCondition((), (Objective(V('f2'), Min),), (), ()),
         N('req') : requirement(V('g')),
+        N('bound'): requirement(V('z')),
     }))
 
 
 @pytest.mark.parametrize('arch', (mdf, idf, sand), ids=('MDF', 'IDF', 'SAND'))
 def test_a_bare_top_takes_what_its_design_reaches(arch):
     '''A bare top relates nothing until the architecture combines into it the requirements
-    its design reaches: here both objective terms and the constraint.'''
+    its design reaches: here both objective terms, the constraint, and the bound on its own
+    design, which the top reaches though it reads nothing back.'''
     g = (Plan(bare_sellar()) + arch()).graph
     Executable.prove(g)
     top = g[OPT].condition
     assert top.objectives == (Objective(V('f1'), Min), Objective(V('f2'), Min))
     assert Relation(V('g'), None, Le) in top.relations and is_multi_objective(top)
-    assert not {N('min1'), N('min2'), N('req')} & set(g.nodes)
+    assert Relation(V('z'), None, Le) in top.relations
+    assert not {N('min1'), N('min2'), N('req'), N('bound')} & set(g.nodes)
 
 
 def test_a_bare_top_left_alone_is_refused_by_the_proof():

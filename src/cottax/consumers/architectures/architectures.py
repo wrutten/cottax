@@ -393,8 +393,10 @@ def check_top_combinable(op: 'Monolithic', graph: Graph) -> Iterator[Violation]:
 
 
 def reached_requirements[N: Label, V: Place](graph: Graph[N, V], top: N) -> tuple[N, ...]:
-    '''Every requirement whose conditions the design of `top` reaches.'''
-    reach  = set(Dependencies.of(graph).reach(graph[top].owns_inside))
+    '''Every requirement whose conditions the design of `top` reaches: the top among them, so
+    a requirement on its unknowns alone is reached when the top reads nothing back (a bare
+    top).'''
+    reach  = set(Dependencies.of(graph).reach(graph[top].owns_inside)) | {top}
     owners = Dependencies.of(graph).owner
     return tuple(r for r, d in graph.definitions_of(AbstractConditionalNode).items()
                  if not d.owns_inside and all(owners.get(c) in reach for c in d.reads_inside))
