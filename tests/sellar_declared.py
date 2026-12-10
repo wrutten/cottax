@@ -1,9 +1,10 @@
 '''
 Sellar declared for the tests of the distributed architectures, as the examples declared it
-before their terms-only declaration (`docs/source/examples/sellar_helpers.py`), so the tests'
-outlines and partitions do not move with the examples: the optimiser at `opt` over `z1, z2,
-x1` minimising `f`, or, with `terms`, a bare top and `min f1`, `min f2` stated beside it, `F`
-gone (R3). The names are the example's, so a test reads as the recipes it was pinned against.
+before their terms-only declaration (`docs/source/examples/distributed_architectures_i.ipynb`),
+so the tests' outlines and partitions do not move with the examples: the optimiser at `opt`
+over `z1, z2, x1` minimising `f`, or, with `terms`, a bare top and `min f1`, `min f2` stated
+beside it, `F` gone (R3). The names are the example's, so a test reads as the recipes it was
+pinned against.
 '''
 
 import cottax.assemblies.jax as cx

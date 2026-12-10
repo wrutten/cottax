@@ -25,9 +25,7 @@ sys.path.insert(0, str(EXAMPLES))
 
 import cottax.assemblies.jax as cx                                    # noqa: E402
 from cottax.assemblies.jax import flat                                # noqa: E402
-from sellar_helpers import (                                           # noqa: E402
-    OPTIMUM, START, declared_xdsm, sellar, values_of, with_solvers,
-)
+from sellar_helpers import OPTIMUM, START, declared_xdsm, values_of, with_solvers  # noqa: E402
 
 PRESETS = ('SAND', 'IDF', 'MDF', 'CO1', 'CO2', 'ATC', 'ALC', 'ASO')
 '''The plans the notebook builds from cottax's presets, in its order.'''
@@ -37,8 +35,9 @@ WRITTEN_OUT = ('AAO', 'QSD', 'BLISS-2000', 'IPD', 'EPD')
 
 
 @functools.cache
-def plans() -> dict:
-    '''Each plan the notebook builds, by name: its model and how it runs.'''
+def notebook() -> tuple[dict, dict]:
+    '''What the notebook's code cells define, and each plan it builds, by name: its model and how
+    it runs.'''
     kept = {}
     def keep(name, model, how):
         kept[name] = (model, how)
@@ -53,7 +52,12 @@ def plans() -> dict:
             if cell['cell_type'] == 'code':
                 exec(compile(''.join(cell['source']), str(NOTEBOOK), 'exec'), namespace)
                 namespace['solve'] = keep
-    return kept
+    return namespace, kept
+
+
+def plans() -> dict:
+    '''Each plan the notebook builds, by name: its model and how it runs.'''
+    return notebook()[1]
 
 
 def test_the_notebook_builds_each_preset_and_each_written_out_plan():
@@ -61,7 +65,7 @@ def test_the_notebook_builds_each_preset_and_each_written_out_plan():
 
 
 def test_the_declared_problem_draws():
-    assert declared_xdsm(sellar()).startswith('<svg')
+    assert declared_xdsm(notebook()[0]['base']).startswith('<svg')
 
 
 @pytest.mark.parametrize('name', (*PRESETS, *WRITTEN_OUT))

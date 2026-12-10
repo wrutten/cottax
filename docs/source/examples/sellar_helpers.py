@@ -1,9 +1,9 @@
 '''
-Sellar (Sellar, Batill & Renaud 1996) and what running its architectures takes: the base every
-plan starts from; for the plans written out op by op, the names of what they insert, the nodes
-they insert and the bodies of their functions; how a plan is drawn; a finite-difference Jacobian
-for a system subproblem over nested constrained solves; and running a plan against the
-literature's optimum. `distributed_architectures_i.ipynb` writes out every plan and runs it.
+Sellar (Sellar, Batill & Renaud 1996) and what running its architectures takes beyond cottax: a
+design variable's bounds as a requirement of its own; the literature's optimum and the state every
+plan starts from; how a plan is drawn; a finite-difference Jacobian for a system subproblem over
+nested constrained solves; and running a plan against the optimum.
+`distributed_architectures_i.ipynb` declares the problem, builds every plan and runs it.
 '''
 
 import dataclasses
@@ -15,55 +15,10 @@ from cottax.assemblies.jax import flat
 from cottax.consumers.visualization.interface_types import Around
 from cottax.consumers.visualization.latex import LatexFormatter
 from cottax.consumers.visualization.latex.xdsm import LATIN_MODERN
-from cottax.core import ConditionalNode, FunctionalNode, Mint, mint_of
-from cottax.core.frozen import OrderedMap
-from cottax.core.plan import Insert
-from cottax.core.realisation import implemented
+from cottax.core import ConditionalNode, FunctionalNode, mint_of
 
 
-# ---------------------------------------------------------------- the base
-#
-# Sellar declared as Martins & Lambe (2013, Eq. 1) state the MDO problem: the two disciplines;
-# the objective as its discipline terms, each minimised by a condition of its own; each design
-# constraint and the bounds of each design variable a requirement of its own; one optimiser,
-# bare, whose unknowns are the design variables. Nothing in it chooses an architecture, so
-# every plan, monolithic or distributed, starts from `sellar()`; how the terms are summed is the
-# plan's (its fold). `D2` takes `√|y1|`, Sellar's form in GEMSEO and OpenMDAO, defined for
-# every target `ŷ1` an optimiser may try.
-
-@flat.function('y1')
-def D1(z1, z2, x1, y2):
-    return z1**2 + z2 + x1 - 0.2 * y2
-
-
-@flat.function('y2')
-def D2(z1, z2, y1):
-    return jnp.sqrt(jnp.abs(y1)) + z1 + z2
-
-
-@flat.function('f1')
-def F1(x1, y1):
-    return x1**2 + y1
-
-
-@flat.function('f2')
-def F2(z2, y2):
-    return z2 + jnp.exp(-y2)
-
-
-@flat.inequality_constraint('g1')
-def G1(y1):
-    return 1.0 - y1 / 3.16
-
-
-@flat.inequality_constraint('g2')
-def G2(y2):
-    return y2 / 24.0 - 1.0
-
-
-BOUNDS = {'z1': (-10.0, 10.0), 'z2': (0.0, 10.0), 'x1': (0.0, 10.0)}
-'''Each design variable's `(lo, hi)`.'''
-
+# ---------------------------------------------------------------- the bounds, the optimum, the start
 
 # WORKAROUND(FR-8): a constraint over a place nothing wraps, written by hand with its values.
 def bound(name: str, lo: float, hi: float) -> tuple[cx.RelationalCondition, dict]:
@@ -84,19 +39,6 @@ def bound(name: str, lo: float, hi: float) -> tuple[cx.RelationalCondition, dict
     return requirement, given
 
 
-def sellar() -> cx.Declared:
-    '''Sellar as declared: the models, the requirements, the optimiser at `opt` over `z1`,
-    `z2`, `x1`, relating nothing, and the objective's terms minimised beside it at `min_f1`
-    and `min_f2`. An architecture combines into the optimiser what its design reaches.'''
-    bounds = {name: bound(name, *pair) for name, pair in BOUNDS.items()}
-    model  = flat.declare(D1, D2, F1, F2, G1, G2, {
-        'opt': flat.satisfy(design=tuple(BOUNDS)),
-        'min_f1': flat.optimise(design=(), minimise='f1'),
-        'min_f2': flat.optimise(design=(), minimise='f2'),
-        'bounds': {name: r for name, (r, _) in bounds.items()}})
-    return model.using({at: v for _, given in bounds.values() for at, v in given.items()})
-
-
 OPTIMUM = {'f': 3.18339, 'z1': 1.97764, 'z2': 0.0, 'x1': 0.0, 'y1': 3.16, 'y2': 3.75528}
 '''The literature's optimum.'''
 
@@ -106,68 +48,6 @@ LOCAL = {'f': 4.13076, 'z1': -1.71714, 'z2': 0.13846, 'x1': 0.11276, 'y1': 3.16,
 START = {'z1': 5.0, 'z2': 2.0, 'x1': 1.0, 'y1': 1.0, 'y2': 1.0}
 '''One state every plan starts from: a copy's start is read at what it copies, a problem's
 own copy's (`Local`) as well.'''
-
-
-# ---------------------------------------------------------------- the names the plans write
-#
-# Sellar's places and nodes, as the base declares them, and every name an architecture
-# derives. A derived name is a `Mint`, a purpose by its class, worn by the name it is derived
-# from. cottax ships `Copy`, one copy per variable, and `Local(owner)`, a problem's own copy,
-# one per problem; the presets name what they insert with the shipped `Discrepancy`,
-# `Weighted` and `Updated`. The mints below name what the written-out plans insert.
-
-class Response(Mint):
-    '''What a discipline computes for a coupling the optimiser owns, AAO's `Y_i`.'''
-
-class SubproblemObjective(Mint):
-    '''What a problem minimises, where it is no declared term: QSD's `−s_1`, BLISS-2000's
-    `w_1 y_1`.'''
-
-class Weight(Mint):
-    '''A weight: a penalty's, or BLISS-2000's on a discipline's response.'''
-
-class Budget(Mint):
-    '''The budget the system subproblem gives a discipline's objective term, QSD's `b_i`.'''
-
-class Margin(Mint):
-    '''A subproblem's constraint margin, QSD's `s_i`.'''
-
-class Loosened(Mint):
-    '''A constraint loosened by the margin, QSD's `c_i + s_i` and `f_i − b_i + s_i`.'''
-
-class ElasticPlus(Mint):
-    '''The positive part of an elastic consistency, EPD's.'''
-
-class ElasticMinus(Mint):
-    '''The negative part of an elastic consistency, EPD's.'''
-
-class ElasticResidual(Mint):
-    '''A consistency less its elastic split, `(a − b) − (plus − minus)`, held at zero (EPD).'''
-
-class Barrier(Mint):
-    '''The barrier on the elastic variables, lowered in EPD's outer loop.'''
-
-
-place = flat.place
-z1, z2, x1, y1, y2, f1, g1 = map(place, ('z1', 'z2', 'x1', 'y1', 'y2', 'f1', 'g1'))
-D1_NODE, D2_NODE, F2_NODE = map(flat.node, ('D1', 'D2', 'F2'))
-G1_NODE, G2_NODE = flat.node(cx.require('G1')), flat.node(cx.require('G2'))
-MIN_F1_NODE, MIN_F2_NODE = flat.node('min_f1'), flat.node('min_f2')
-BOUND_NODES = {k: flat.node(cx.N['bounds'][k]) for k in BOUNDS}
-SYSTEM = flat.node('opt')
-'''The declared optimiser: a monolithic architecture's one optimiser, a distributed one's
-system subproblem.'''
-SUBPROBLEM_1, SUBPROBLEM_2 = flat.node('subproblem_1'), flat.node('subproblem_2')
-
-z1_copy1, z2_copy1 = cx.Local(SUBPROBLEM_1)(z1), cx.Local(SUBPROBLEM_1)(z2)
-z1_copy2, z2_copy2 = cx.Local(SUBPROBLEM_2)(z1), cx.Local(SUBPROBLEM_2)(z2)
-y1_hat, y2_hat = cx.Copy()(y1), cx.Copy()(y2)
-barrier = Barrier()(place('mu'))
-
-CONSISTENCY = {'D1': ((z1_copy1, z1), (z2_copy1, z2), (y1_hat, y1)),
-               'D2': ((z1_copy2, z1), (z2_copy2, z2), (y2_hat, y2))}
-'''Each subproblem's consistency with the system subproblem: its copies of `z`, and the
-system subproblem's target against its response.'''
 
 
 # ---------------------------------------------------------------- how the drawings write names
@@ -217,19 +97,11 @@ NAMES = {
     '^weighted.subproblem_1': r'f_1 + \Phi_1', '^weighted.subproblem_2': r'f_2 + \Phi_2',
     '^weights.opt': r'\lambda',
     '^weights.subproblem_1': r'\lambda_1', '^weights.subproblem_2': r'\lambda_2',
-    'margins_1': 'S_1', 'weighted_1': r'w_1 y_1',
-    '^response.y1': 'Y_1', '^response.y2': 'Y_2',
-    '^weight.D1': 'w_1', '^barrier.mu': r'\mu',
-    '^budget.D1': 'b_1', '^margin.D1': 's_1',
-    '^loosened.g1': r'\bar{g}_1', '^loosened.f1': r'\bar{f}_1', '^loosened.x1': r'\bar{x}_1',
-    **{f'^{part}.D{i}_{k}': f'{symbol}_{{{i},{k + 1}}}'
-       for part, symbol in (('elasticplus', 'p'), ('elasticminus', 'n'),
-                            ('elasticresidual', 'r'))
-       for i in (1, 2) for k in range(3)},
     **COPIES,
 }
 '''Each name drawn outright, by its plain spelling. A fold is named by what it computes at equal
-weights, its weights `λ`. A plan whose own objectives differ says so in its `Run.names`.'''
+weights, its weights `λ`. A name only one plan inserts, or one a plan means differently, is in that
+plan's `Run.names`.'''
 
 
 def formatter(names: dict[str, str] | None = None) -> LatexFormatter:
@@ -241,72 +113,6 @@ def formatter(names: dict[str, str] | None = None) -> LatexFormatter:
         type(cx.lower.mint): Around(r'{}^L'),
         type(cx.upper.mint): Around(r'{}^U'),
     })
-
-
-# ---------------------------------------------------------------- what the inserted functions compute
-#
-# The bodies the written-out plans give the nodes they insert; the fold and the quadratic
-# penalty they share with the presets are the notebook's. One body per function block of
-# Martins & Lambe's figures, so a block is one node, not a chain of arithmetic. A node calls its
-# body with one argument per read, in order: its parameters, then each pair's two places,
-# `copy, original, copy, original, …`.
-#
-# WORKAROUND(FR-10): plain bodies, where a preset would insert formulas.
-
-def l1_penalty_with_barrier(w, mu, *quads):
-    '''A subproblem's L1 penalty with a barrier on its elastic variables,
-    `Φ = w · Σ (plus + minus) − mu · Σ (log plus + log minus)`, and each consistency less its
-    elastic split, `(a − b) − (plus − minus)`, over `a, b, plus, minus, …` (EPD). SLSQP is no
-    interior-point method and may clip an elastic variable onto its bound at zero, so the
-    logarithm is taken of at least `1e-300`.'''
-    a, b, plus, minus = (quads[k::4] for k in range(4))
-    # WORKAROUND(FR-11): the clip, for an active-set method on a barrier.
-    log = lambda v: jnp.log(jnp.maximum(v, 1e-300))
-    phi = (w * sum(p + m for p, m in zip(plus, minus))
-           - mu * sum(log(p) + log(m) for p, m in zip(plus, minus)))
-    return (phi, *((ai - bi) - (p - m) for ai, bi, p, m in zip(a, b, plus, minus)))
-
-
-def qsd_margins(g, term, budget, x, s):
-    '''A subproblem's constraint, budget and upper bound loosened by its margin, and the
-    margin's negative, which it minimises: `g + s`, `term − budget + s`, `x + s`, `−s` (QSD).'''
-    return g + s, term - budget + s, x + s, -s
-
-
-def multiply(a, b):
-    '''`a · b`.'''
-    return a * b
-
-
-# ---------------------------------------------------------------- the nodes they insert, one at a time
-
-def function_node(body, reads, owns):
-    '''A function node's definition (not a graph operation): `body` over `reads`, owning
-    `owns`.'''
-    return implemented(FunctionalNode(tuple(reads), tuple(owns)), body)
-
-
-def condition(relations=(), objectives=(), parameters=()):
-    '''A condition node determining nothing, as a distributed plan inserts one (not a graph
-    operation).'''
-    return ConditionalNode(cx.RelationalCondition(
-        relations=tuple(relations), objectives=tuple(objectives), owns_inside=(),
-        reads_outside=tuple(parameters)))
-
-
-def insert(name, node):
-    '''`node` inserted at `name`: an `Insert` of one binding.'''
-    return Insert(OrderedMap(((name, node),)))
-
-
-def combine(into, *requirements):
-    '''`requirements` combined into the condition node at `into`, which keeps its binding.'''
-    return cx.Combine(into, (into, *requirements), cx.RelationalCondition)
-
-
-def problem(name, *requirements):
-    '''A problem at `name` made of `requirements`, determining nothing yet: one `Combine`.'''
-    return cx.Combine(name, requirements, cx.RelationalCondition)
 
 
 # ---------------------------------------------------------------- derivatives through a nested solve
@@ -363,10 +169,11 @@ def equal_weights(model: cx.Declared) -> dict:
 def with_solvers(model: cx.Declared, differences: bool = False, strict: bool = True,
                  system_strict: bool = True, system_tol: float = 1e-7) -> cx.Declared:
     '''`model` with every problem answered by the shipped solvers, and with `differences` the
-    system subproblem by SLSQP over finite differences.'''
+    system subproblem (the declared optimiser at `opt`) by SLSQP over finite differences.'''
     if differences:
-        model = (model + flat.assign(SYSTEM, cx.ConstrainedMinimisation)
-                 + flat.implement({SYSTEM: cx.ScipyMinimize(jacobian=FiniteDifferences(),
+        system = flat.node('opt')
+        model = (model + flat.assign(system, cx.ConstrainedMinimisation)
+                 + flat.implement({system: cx.ScipyMinimize(jacobian=FiniteDifferences(),
                                                             tol=system_tol, strict=system_strict)}))
     tight = dict(rtol=1e-12, atol=1e-12, max_steps=1000)
     return model + flat.drive(cx.ScipyMinimize(strict=strict),
@@ -378,13 +185,6 @@ def values_of(model: cx.Declared, starts: dict, inputs: dict) -> dict:
     weights equal.'''
     inputs = {**equal_weights(model), **inputs}
     return {key: given for key, given in ((cx.Start, starts), (cx.Inputs, inputs)) if given}
-
-
-def run_once(model: cx.Declared, state: dict, starts: dict, inputs: dict, **solvers):
-    '''`model` with its solvers, run from `state`, and `starts` and `inputs` by name: every
-    value.'''
-    return flat.run(with_solvers(model, **solvers), values_of(model, starts, inputs),
-                    read_from={cx.Start: state})
 
 
 def run_staged(model: cx.Declared, *, state=None, starts=None, inputs=None, stages=(),
@@ -399,7 +199,8 @@ def run_staged(model: cx.Declared, *, state=None, starts=None, inputs=None, stag
     state, starts = {**START, **(state or {})}, dict(starts or {})
     own = tuple(p for p in model.graph.variables if isinstance(mint_of(p), cx.Local))
     for stage in stages or ({},):
-        out = run_once(model, state, starts, {**(inputs or {}), **stage}, **solvers)
+        given = values_of(model, starts, {**(inputs or {}), **stage})
+        out = flat.run(with_solvers(model, **solvers), given, read_from={cx.Start: state})
         state  = {name: float(out[name]) for name in START}
         starts = {u: jnp.asarray(out[u]) for u in (*starts, *own)}   # a vector unknown, ALC's `v`
     answer = {name: float(out[name]) for name in OPTIMUM if name != 'f'}
@@ -442,7 +243,7 @@ class Run:
     '''A penalty method's outer loop: the inputs of each stage, each run warm-started from the
     last.'''
     names : dict = dataclasses.field(default_factory=dict)
-    '''How the drawing writes a name this plan means differently.'''
+    '''How the drawing writes a name this plan inserts or means differently.'''
     note : str = ''
     '''What the overview says beside its result.'''
     state : dict = dataclasses.field(default_factory=dict)
