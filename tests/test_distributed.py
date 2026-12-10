@@ -312,3 +312,15 @@ def test_a_copy_of_a_problems_own_copy_starts_where_the_original_is_read():
     sources = flat.assess(model, read_from={cx.Start: state}).sources
     copy = flat.place(cx.copy(flat.place(cx.Purpose(Local(OPT))('y1'))))
     assert sources[flat.place(cx.start(copy))] == f"read_from[Start] at VarPath(['y1']), for {copy!r}"
+
+
+def test_a_copys_start_given_by_name_is_taken_over_the_one_at_what_it_copies():
+    '''A warm start: the copy's own value given by name, its original's in the structure.'''
+    model = declared() + co(2) + flat.drive(cx.ScipyMinimize(), cx.Picard(), cx.Newton())
+    state = {'z1': 5.0, 'z2': 2.0, 'x1': 1.0, 'y1': 1.5, 'y2': 2.5}
+    copy, z1 = flat.place(cx.Purpose(Local(SUB1))('z1')), flat.place('z1')
+    assessed = flat.assess(model, {cx.Start: {copy: 4.0}}, read_from={cx.Start: state})
+    assert assessed.sources[flat.place(cx.start(copy))] == f'values[Start][{copy!r}]'
+    assert flat.place(cx.start(copy)) not in assessed.twice
+    assessed = flat.assess(model, {cx.Start: {'z1': 4.0}}, read_from={cx.Start: state})
+    assert flat.place(cx.start(z1)) in assessed.twice                      # not so for an original

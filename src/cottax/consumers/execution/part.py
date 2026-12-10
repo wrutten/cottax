@@ -107,7 +107,9 @@ class Running(Part):
         value at each boundary input, from exactly one source: the declaration's own values;
         `values`, by name, `{Inputs: {'x': 1.}, Start: {'z_1': 5., s.copy('y_2'): 1.}}`, a
         driver's data by role and unknown, a per-condition role at any one unknown of its
-        problem; or `read_from`, a structure per key, `{Inputs: state, Start: state}`.
+        problem; or `read_from`, a structure per key, `{Inputs: state, Start: state}`. A
+        copy's datum given by name is taken over the one `read_from` finds at what it copies,
+        so a run can start a copy elsewhere than its original (a warm start).
         Refused: a value nothing reads, a place given twice, a key that is no problem's
         unknown, a role its driver does not take, and any input left without a value.
         '''
@@ -131,7 +133,11 @@ class Running(Part):
                     f'values[{key.__name__}][{written!r}]')
                    for key, written_values in values.items()
                    for written, value in written_values.items()]
-        return Assessed(nesting, proof, table, (*given, *by_name, *_read_from(nesting, table, read_from)), read_from)
+        named = {p for p, _, _ in by_name}
+        copied = {s.place for s in table if s.unknown is not None and s.at != s.unknown}
+        read = tuple(c for c in _read_from(nesting, table, read_from)
+                     if not (c[0] in named and c[0] in copied))
+        return Assessed(nesting, proof, table, (*given, *by_name, *read), read_from)
 
     def _at(self, graph: Graph) -> Callable[[Any], Any]:
         '''Where an unknown's datum sits in a structure: at what it copies, by this surface's
