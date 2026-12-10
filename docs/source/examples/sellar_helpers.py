@@ -1,9 +1,10 @@
 '''
-Sellar (Sellar, Batill & Renaud 1996) and what its architectures share: the base every plan
-starts from, the names the plans write, the bodies of the functions they insert, a
-finite-difference Jacobian for a system subproblem over nested constrained solves, and running
-a plan against the literature's optimum. `distributed_architectures.py` holds the plans;
-`distributed_architectures_i.ipynb` runs them.
+Sellar (Sellar, Batill & Renaud 1996) and what running its architectures takes: the base every
+plan starts from; the names the written-out plans of `distributed_architectures.py` insert, and
+the bodies of their functions; how a plan is drawn; a finite-difference Jacobian for a system
+subproblem over nested constrained solves; and running a plan against the literature's optimum.
+The preset plans, with what they hand in, are written in `distributed_architectures_i.ipynb`,
+which runs every plan.
 '''
 
 import dataclasses
@@ -112,7 +113,7 @@ own copy's (`Local`) as well.'''
 # derives. A derived name is a `Mint`, a purpose by its class, worn by the name it is derived
 # from. cottax ships `Copy`, one copy per variable, and `Local(owner)`, a problem's own copy,
 # one per problem; the presets name what they insert with the shipped `Discrepancy`,
-# `Weighted` and `Updated`. The mints below name what the hand-written plans insert.
+# `Weighted` and `Updated`. The mints below name what the written-out plans insert.
 
 class Response(Mint):
     '''What a discipline computes for a coupling the optimiser owns, AAO's `Y_i`.'''
@@ -145,14 +146,10 @@ class ElasticResidual(Mint):
 class Barrier(Mint):
     '''The barrier on the elastic variables, lowered in EPD's outer loop.'''
 
-class Multiplier(Mint):
-    '''The Lagrange multiplier estimates of a vector of consistencies, ALC's `v`.'''
-
 
 place = flat.place
-z1, z2, x1, y1, y2, f1, f2, f, g1, g2 = map(place, ('z1', 'z2', 'x1', 'y1', 'y2',
-                                                    'f1', 'f2', 'f', 'g1', 'g2'))
-D1_NODE, D2_NODE, F1_NODE, F2_NODE = map(flat.node, ('D1', 'D2', 'F1', 'F2'))
+z1, z2, x1, y1, y2, f1, g1 = map(place, ('z1', 'z2', 'x1', 'y1', 'y2', 'f1', 'g1'))
+D1_NODE, D2_NODE, F2_NODE = map(flat.node, ('D1', 'D2', 'F2'))
 G1_NODE, G2_NODE = flat.node(cx.require('G1')), flat.node(cx.require('G2'))
 MIN_F1_NODE, MIN_F2_NODE = flat.node('min_f1'), flat.node('min_f2')
 BOUND_NODES = {k: flat.node(cx.N['bounds'][k]) for k in BOUNDS}
@@ -184,50 +181,26 @@ system subproblem's target against its response.'''
 # drawing types a condition node's reads in slots (`min`, `≤ 0`, `= 0`), as the paper's
 # figures do.
 
-def _copies() -> dict[str, str]:
-    '''Every copy and its start, by plain spelling: a subproblem's own with its index, the
-    system subproblem's (its targets) with a hat alone, and a fixed point's copy of a target
-    with a prime.'''
+def copy_names(*copies: tuple[str, str, str]) -> dict[str, str]:
+    '''Each copy `(spelling, body, superscript)` drawn as `body^{superscript}`, and its start
+    with `(0)` added to the superscript.'''
     names = {}
-    for v in ('z1', 'z2', 'x1', 'y1', 'y2'):
-        letter, index = v[0], v[1]
-        copies = {f'^local[subproblem_1].{v}': (rf'\hat{{{letter}}}_{index}', '(1)'),
-                  f'^local[subproblem_2].{v}': (rf'\hat{{{letter}}}_{index}', '(2)'),
-                  f'^local[opt].{v}': (rf'\hat{{{letter}}}_{index}', ''),
-                  f'^copy.^local[opt].{v}': (rf'\hat{{{letter}}}_{index}', r'\prime'),
-                  f'^copy.^copy.{v}': (rf'\hat{{{letter}}}_{index}', r'\prime')}
-        copies[f'^copy.{v}'] = ((rf'{letter}_{index}', r'\prime') if letter == 'z' else
-                                (rf'\hat{{{letter}}}_{index}', ''))
-        for spelled, (body, sup) in copies.items():
-            names[spelled] = f'{body}^{{{sup}}}' if sup else body
-            names[f'^start.{spelled}'] = f'{body}^{{{sup + "," if sup.startswith("(") else sup}(0)}}'
+    for spelled, body, sup in copies:
+        names[spelled] = f'{body}^{{{sup}}}' if sup else body
+        names[f'^start.{spelled}'] = f'{body}^{{{sup + "," if sup.startswith("(") else sup}(0)}}'
     return names
 
 
-def _alc_copies() -> dict[str, str]:
-    '''ALC's copies in Tosserams et al.'s notation, by plain spelling: subsystem `j`'s copy of a
-    linking variable with `(j)` over it and no hat, the alternating loop's copy of it with a
-    prime, and the start of each.'''
-    names = {}
-    own = '^local[subproblem_{}].{}'
-    for spelled, body, sup in ((own.format(2, 'z1'), 'z_1', '(2)'),
-                               (own.format(2, 'z2'), 'z_2', '(2)'),
-                               (own.format(2, 'y1'), 'y_1', '(2)'),
-                               (own.format(1, 'y2'), 'y_2', '(1)'),
-                               ('^copy.' + own.format(2, 'z1'), 'z_1', r'(2)\prime'),
-                               ('^copy.' + own.format(2, 'z2'), 'z_2', r'(2)\prime'),
-                               ('^copy.' + own.format(2, 'y1'), 'y_1', r'(2)\prime'),
-                               ('^copy.y2', 'y_2', r'\prime')):
-        names[spelled] = f'{body}^{{{sup}}}'
-        names[f'^start.{spelled}'] = f'{body}^{{{sup + "," if sup.startswith("(") else sup}(0)}}'
-    return {**names, '^discrepancy.subproblem_1': r'\phi_1', '^discrepancy.subproblem_2': r'\phi_2',
-            '^weighted.subproblem_1': r'f_1 + \phi_1', '^weighted.subproblem_2': r'f_2 + \phi_2'}
-
-
-ALC_NAMES = _alc_copies()
-'''How ALC's drawing writes its copies and penalties (`Run.names`): as Tosserams et al. do, and
-without the hat the other plans give a subproblem's copy, which over `z` (`ẑ`, a glyph Latin
-Modern does not carry) draws nothing.'''
+COPIES = copy_names(
+    *((f'^local[subproblem_{i}].z{k}', rf'\hat{{z}}_{k}', f'({i})') for i in (1, 2) for k in (1, 2)),
+    *((f'^local[opt].{v}', rf'\hat{{{v[0]}}}_{v[1]}', '') for v in ('x1', 'y1', 'y2')),
+    *((f'^copy.y{k}', rf'\hat{{y}}_{k}', '') for k in (1, 2)),
+    *((f'^copy.z{k}', f'z_{k}', r'\prime') for k in (1, 2)),
+    *((f'^copy.^local[opt].y{k}', rf'\hat{{y}}_{k}', r'\prime') for k in (1, 2)),
+)
+'''Every copy a plan draws, and its start: a subproblem's own copy of `z` with its index, the
+system subproblem's (its targets) and an MDA's with a hat alone, and a fixed point's copy of what
+the subproblems read with a prime.'''
 
 
 NAMES = {
@@ -236,11 +209,7 @@ NAMES = {
     'bounds.z1': r'z_1^L \,\leq\, z_1 \,\leq\, z_1^U',
     'bounds.z2': r'0 \,\leq\, z_2 \,\leq\, z_2^U',
     'bounds.x1': r'0 \,\leq\, x_1 \,\leq\, x_1^U',
-    'min_f1': r'\min f_1', 'min_f2': r'\min f_2', 'subproblem_1_f1': r'\min f_1',
-    '^closure.D1': r'\text{FP}', 'consistency': r'\hat{y} = y', 'penalties': r'\Sigma\Phi',
-    'margin': r'0 \,\leq\, s_1', 'budget': r'\min b_1',
-    'multipliers': r'\text{FP}_v', '^updated.multipliers': r'v + 2 w^2 c',
-    '^multiplier.c': 'v', '^start.^multiplier.c': r'v^{(0)}', '^updated.^multiplier.c': r'v^{+}',
+    'min_f1': r'\min f_1', 'min_f2': r'\min f_2', '^closure.D1': r'\text{FP}',
     '^discrepancy.opt': r'\Sigma\Phi',
     '^discrepancy.subproblem_1': r'\Phi_1', '^discrepancy.subproblem_2': r'\Phi_2',
     '^weighted.opt': 'f',
@@ -256,7 +225,7 @@ NAMES = {
        for part, symbol in (('elasticplus', 'p'), ('elasticminus', 'n'),
                             ('elasticresidual', 'r'))
        for i in (1, 2) for k in range(3)},
-    **_copies(),
+    **COPIES,
 }
 '''Each name drawn outright, by its plain spelling. A fold is named by what it computes at equal
 weights, its weights `λ`. A plan whose own objectives differ says so in its `Run.names`.'''
@@ -275,22 +244,17 @@ def formatter(names: dict[str, str] | None = None) -> LatexFormatter:
 
 # ---------------------------------------------------------------- what the inserted functions compute
 #
-# The bodies a plan hands in: a preset's through its choices (`Penalising`, `MultiplierUpdating`,
-# `WeightedScalarising`), a hand-written plan's on the node it inserts. One body per function
-# block of Martins & Lambe's figures, so a block is one node, not a chain of arithmetic. A node
-# calls its body with one argument per read, in order: a penalty its parameters, then each
-# pair's two places, `copy, original, copy, original, …`.
+# The bodies a written-out plan hands in, through `Penalising` or `scalarise` or on the node it
+# inserts; the presets' are the notebook's. One body per function block of Martins & Lambe's
+# figures, so a block is one node, not a chain of arithmetic. A node calls its body with one
+# argument per read, in order: a penalty its parameters, then each pair's two places, `copy,
+# original, copy, original, …`.
 #
 # WORKAROUND(FR-10): plain bodies, where a preset would insert formulas.
 
-def squared_norm(*pairs):
-    '''`Σ (a − b)²` over `a1, b1, a2, b2, …`: CO's inconsistency `J_i`.'''
-    return sum((a - b) ** 2 for a, b in zip(pairs[::2], pairs[1::2]))
-
-
 def quadratic_penalty(w, *pairs):
-    '''`w · Σ (a − b)²`: a quadratic penalty, ATC's and IPD's `Φ`.'''
-    return w * squared_norm(*pairs)
+    '''`w · Σ (a − b)²` over `a1, b1, a2, b2, …`: a quadratic penalty, IPD's `Φ`.'''
+    return w * sum((a - b) ** 2 for a, b in zip(pairs[::2], pairs[1::2]))
 
 
 def weighted_sum(weights, *objectives):
@@ -311,25 +275,6 @@ def l1_penalty_with_barrier(w, mu, *quads):
     phi = (w * sum(p + m for p, m in zip(plus, minus))
            - mu * sum(log(p) + log(m) for p, m in zip(plus, minus)))
     return (phi, *((ai - bi) - (p - m) for ai, bi, p, m in zip(a, b, plus, minus)))
-
-
-def consistencies(*pairs):
-    '''The vector `c` of the consistencies `a − b` over `a1, b1, a2, b2, …`.'''
-    return jnp.stack([a - b for a, b in zip(pairs[::2], pairs[1::2])])
-
-
-def augmented_lagrangian(w, v, *pairs):
-    '''`vᵀc + ‖w ∘ c‖²` on the consistencies `c = a − b` over `a1, b1, a2, b2, …`: the
-    augmented Lagrangian penalty, `v` the vector of multiplier estimates, one weight `w` for
-    all (Tosserams et al. 2008, Eq. 18).'''
-    c = consistencies(*pairs)
-    return v @ c + w**2 * c @ c
-
-
-def multiplier_update(w, v, *pairs):
-    '''The multiplier estimates updated by the method of multipliers, `v + 2 w² c`
-    (Tosserams et al. 2008, Eq. 24).'''
-    return v + 2 * w**2 * consistencies(*pairs)
 
 
 def qsd_margins(g, term, budget, x, s):
@@ -457,6 +402,53 @@ def compare(answer: dict[str, float], tol: float = 1e-4) -> str:
     return (f'{"":8}{head}\n{"optimum":8}{ref}\n{"error":8}{row}\n'
             + (f'within {tol:g}' if worst < tol else f'off by {worst:.1e} (tolerance {tol:g})'))
 
+
+@dataclasses.dataclass(frozen=True)
+class Run:
+    '''How a plan runs: whether the system subproblem takes finite differences (it reads a
+    nested constrained solve), where the run starts if not at `START`, the starts of the unknowns
+    `START` does not hold, the inputs a plan adds, the outer loop of a penalty method, and how
+    close the answer must come. Every copy starts where what it copies does, and every fold
+    weighs its objectives equally (`values_of`).'''
+
+    differences : bool = False
+    '''Whether the system subproblem's SLSQP takes finite differences.'''
+    starts : dict = dataclasses.field(default_factory=dict)
+    inputs : dict = dataclasses.field(default_factory=dict)
+    tol : float = 1e-4
+    strict : bool = True
+    '''Whether a nested subproblem that does not converge stops the run.'''
+    system_strict : bool = True
+    '''Whether a system subproblem that does not meet its own convergence test stops the
+    run.'''
+    system_tol : float = 1e-7
+    '''The system subproblem's SLSQP tolerance.'''
+    stages : tuple[dict, ...] = ()
+    '''A penalty method's outer loop: the inputs of each stage, each run warm-started from the
+    last.'''
+    names : dict = dataclasses.field(default_factory=dict)
+    '''How the drawing writes a name this plan means differently.'''
+    note : str = ''
+    '''What the overview says beside its result.'''
+    state : dict = dataclasses.field(default_factory=dict)
+    '''Where the run starts, over `START`.'''
+
+    @property
+    def solvers(self) -> dict:
+        return dict(differences=self.differences, strict=self.strict,
+                    system_strict=self.system_strict, system_tol=self.system_tol)
+
+    def answer(self, model):
+        '''`model` run as this says: its answer at each of the optimum's names.'''
+        return run_staged(model, state=self.state, starts=self.starts, inputs=self.inputs,
+                          stages=self.stages, **self.solvers)
+
+    def xdsm(self, model):
+        '''`model`'s XDSM, with the solvers this runs it with.'''
+        return xdsm(model, self.names, **self.solvers)
+
+
+# ---------------------------------------------------------------- drawing a plan
 
 XDSM_SETTINGS = dict(blocks=True, condition_slots=True, stack_inputs=True, box_scale=0.8,
                      var_box_scale=0.5, font=LATIN_MODERN)

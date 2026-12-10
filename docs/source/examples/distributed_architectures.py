@@ -1,24 +1,20 @@
 '''
-The MDO architectures of Martins & Lambe (2013) that solve the original problem, and the
-augmented Lagrangian coordination (ALC) of Tosserams et al. (2008), each as a plan on Sellar: a
-function of the declared base (`sellar_helpers.sellar()`), returning it with the
-architecture's ops applied, cottax's own and nothing else. `RUNS` says how each is run and how
-close it must come to the literature's optimum; `distributed_architectures_i.ipynb` runs them.
-
-SAND and IDF are cottax's presets under the Jacobi rule, MDF under its default, Gauss-Seidel.
-CO, ATC, ALC and ASO are its distributed presets, each on a partition of Sellar's models and
-requirements (`flat.part`), with the bodies it inserts handed in. Every other plan is written
-out against Martins & Lambe's equations and figure. MDOIS is no plan: it needs no shared design
-variable, and Sellar shares `z`.
+The MDO architectures of Martins & Lambe (2013) that solve the original problem and that cottax
+has no preset for, each as a plan on Sellar: a function of the declared base
+(`sellar_helpers.sellar()`), returning it with the architecture's ops applied, cottax's own and
+nothing else, written out against Martins & Lambe's equations and figure. `RUNS` says how each
+is run and how close it must come to the literature's optimum. The preset plans (SAND, IDF, MDF,
+CO, ATC, ALC, ASO) are written in `distributed_architectures_i.ipynb`, which runs every plan.
+MDOIS is no plan: it needs no shared design variable, and Sellar shares `z`.
 
 Sellar declares its objective as its terms, each minimised by a condition of its own. A problem
 that takes several objectives (both terms, or a term and a penalty) has them folded by
 `weighted_sum`, last, at equal weights: Sellar's `f = f1 + f2`.
 
-A hand-written plan is a recipe of graph operations, applied one at a time: `Cut`,
-`Undetermine`, `Determine`, `Rename`, `Delete`, `Insert` of one node, `Combine`, `Nest`, and,
-where they fit, the ops the presets are built of: `LinkCut`, `Relax` (through `Penalising`),
-`Hold`, `Scalarise`. It has three steps:
+A plan is a recipe of graph operations, applied one at a time: `Cut`, `Undetermine`,
+`Determine`, `Rename`, `Delete`, `Insert` of one node, `Combine`, `Nest`, and, where they fit,
+the ops the presets are built of: `LinkCut`, `Relax` (through `Penalising`), `Hold`,
+`Scalarise`. A distributed one has three steps:
 
 1. Remove: the declared graph made acyclic. Every cut first, while the declared optimiser still
    determines the design variables (a cut needs its variable produced); then what the
@@ -32,8 +28,8 @@ where they fit, the ops the presets are built of: `LinkCut`, `Relax` (through `P
    objectives folded.
 
 Nodes are bound, and requirements combined, in the order of Martins & Lambe's diagrams: the
-system level first, then discipline i = 1, ..., N, its subproblem before its functions. The
-presets and AAO are outside these steps.
+system level first, then discipline i = 1, ..., N, its subproblem before its functions. AAO
+is outside these steps.
 
 What the plans stand in for, until cottax ships it:
 
@@ -41,10 +37,6 @@ What the plans stand in for, until cottax ships it:
 - WORKAROUND(FR-6): forward differences at a system subproblem over nested constrained
   subproblems.
 '''
-
-import dataclasses
-
-import jax.numpy as jnp
 
 import cottax.assemblies.jax as cx
 from cottax.assemblies.jax import flat
@@ -55,13 +47,12 @@ from cottax.consumers.architectures import Combine
 from cottax.relational import Determine, Undetermine
 
 from sellar_helpers import (
-    ALC_NAMES, BOUND_NODES, CONSISTENCY, D1_NODE, D2_NODE, F2_NODE, G1_NODE, G2_NODE,
+    BOUND_NODES, CONSISTENCY, D1_NODE, D2_NODE, F2_NODE, G1_NODE, G2_NODE,
     MIN_F1_NODE, MIN_F2_NODE, SUBPROBLEM_1, SUBPROBLEM_2, SYSTEM,
-    Budget, ElasticMinus, ElasticPlus, ElasticResidual, Loosened, Margin, Multiplier, Response,
+    Budget, ElasticMinus, ElasticPlus, ElasticResidual, Loosened, Margin, Response, Run,
     SubproblemObjective, Weight,
-    augmented_lagrangian, barrier, f1, function_node, g1, l1_penalty_with_barrier,
-    multiplier_update, multiply, place, qsd_margins, quadratic_penalty, run_staged,
-    squared_norm, weight, weighted_sum, x1, xdsm, y1, y1_hat, y2, y2_hat, z1, z1_copy1,
+    barrier, f1, function_node, g1, l1_penalty_with_barrier, multiply, place, qsd_margins,
+    quadratic_penalty, weight, weighted_sum, x1, y1, y1_hat, y2, y2_hat, z1, z1_copy1,
     z1_copy2, z2, z2_copy1, z2_copy2,
 )
 
@@ -96,27 +87,17 @@ def fold(at):
     return flat.scalarise(at, weighted_sum)
 
 
-FOLD = cx.WeightedScalarising(weighted_sum)
-'''How a preset folds a problem's objectives: `weighted_sum`, as `fold` does.'''
-
 PENALTY = cx.Penalising(quadratic_penalty, (weight,))
-'''A quadratic penalty `w · Σ (copy − original)²`, at `^discrepancy.<the problem>` (IPD, ATC).'''
+'''A quadratic penalty `w · Σ (copy − original)²`, at `^discrepancy.<the problem>` (IPD).'''
 
 
-# ---------------------------------------------------------------- the monolithic architectures
+# ---------------------------------------------------------------- AAO (Eq. 1, Fig. 4)
 #
-# SAND, IDF and MDF are cottax's presets under the declared optimiser `opt`, which takes both
-# terms and folds them. Martins & Lambe's IDF copies every coupling, so it takes the Jacobi rule;
-# the presets' default, Gauss-Seidel, copies only what breaks the cycle. Sellar's disciplines
-# are explicit, so a coupling has no state, and SAND builds IDF's graph: the optimiser owns a
-# copy `ŷ_i` and holds `ŷ_i = y_i` where Eq. 2 has it own `y_i` and hold `y_i = Y_i`. AAO
-# (Eq. 1) owns both, so it is written out: each discipline's output becomes its response
-# `Y_i`, the optimiser owns the couplings and their copies, and holds the residuals `y_i = Y_i`
-# and the consistency `ŷ_i = y_i`.
-
-def sand(base): return base + flat.sand('opt', cx.Jacobi()) + fold(SYSTEM)
-def idf(base):  return base + flat.idf('opt', cx.Jacobi()) + fold(SYSTEM)
-def mdf(base):  return base + flat.mdf('opt') + fold(SYSTEM)
+# All-at-once. SAND's preset builds IDF's graph for Sellar's explicit disciplines: its optimiser
+# owns a copy `ŷ_i` and holds `ŷ_i = y_i` where Eq. 2 has it own `y_i` and hold `y_i = Y_i`.
+# AAO owns both: each discipline's output becomes its response `Y_i`, the optimiser owns the
+# couplings and their copies, and holds the residuals `y_i = Y_i` and the consistency
+# `ŷ_i = y_i`.
 
 
 def aao(base):
@@ -132,26 +113,6 @@ def aao(base):
             + Undetermine(SYSTEM)
             + Determine(SYSTEM, (z1, z2, x1, y1_hat, y2_hat, y1, y2))
             + fold(SYSTEM))
-
-
-# ---------------------------------------------------------------- CO1, CO2 (Eqs. 9-10, Fig. 9)
-#
-# Collaborative optimisation, the preset. Each subproblem lists its discipline and constraint
-# (and subproblem 1 `x1` with its bound); `F1`, `F2` and the terms stay with the system
-# subproblem, which owns `z` and its own copies of `x1`, `y1`, `y2` (the targets), and minimises
-# `f` at them. Each subproblem owns its own copy of `z` and minimises its inconsistency `J_i`
-# with the system subproblem (`squared_norm`) under its own constraint. CO2's system subproblem
-# holds each `J*_i = 0`; CO1's each consistency on its own, more equalities than unknowns, as
-# Martins & Lambe warn.
-
-CO_PARTS = (flat.part('subproblem_1', ('D1', 'G1'), ('x1',),
-                      (cx.require('G1'), cx.N['bounds']['x1'])),
-            flat.part('subproblem_2', ('D2', 'G2'), (), (cx.require('G2'),)))
-
-
-def co(base, version: int = 2):
-    return base + flat.co(CO_PARTS, 'opt', relaxing=cx.Penalising(squared_norm), version=version,
-                          scalarising=FOLD)
 
 
 # ---------------------------------------------------------------- IPD, EPD (Eqs. 20-21, Fig. 14)
@@ -238,65 +199,6 @@ def epd(base):
             + fold(SYSTEM) + fold(SUBPROBLEM_1) + fold(SUBPROBLEM_2))
 
 
-# ---------------------------------------------------------------- ATC (Eqs. 18-19, Fig. 13)
-#
-# Analytical target cascading with a quadratic penalty, the preset. Each subproblem lists its
-# discipline, its term and its constraint (and subproblem 1 `x1` with its bound); the system
-# subproblem keeps the bounds of `z` and no term (`f0 = 0`, no `c0`, so no `Φ0`). The system
-# subproblem and the subproblems are solved in turn (Algorithm 7), so the top is a fixed point
-# owning copies of what the subproblems read of the system subproblem, the problems inside it.
-# The system subproblem owns `z` and its own copies of `y1`, `y2` (the targets) and minimises
-# its penalty over every consistency; each subproblem owns its own copy of `z` and minimises
-# `f_i + Φ_i` under its own constraint. The weight's update is the example's (`run_staged`).
-
-ATC_PARTS = (flat.part('subproblem_1', ('D1', 'F1', 'G1'), ('x1',),
-                       (cx.require('G1'), cx.N['bounds']['x1'], 'min_f1')),
-             flat.part('subproblem_2', ('D2', 'F2', 'G2'), (), (cx.require('G2'), 'min_f2')))
-
-
-def atc(base):
-    return base + flat.atc(ATC_PARTS, 'opt', relaxing=PENALTY, scalarising=FOLD)
-
-
-# ---------------------------------------------------------------- ALC (Tosserams et al. 2008, Eqs. 17-20, 24)
-#
-# Augmented Lagrangian coordination, distributed variant (Section 4), the preset. No master
-# problem: the linking variables `z1, z2` go to subsystem 1 (they are its, and Sellar's bounds
-# on them with it), and each subsystem owns its own copy of each linking variable it reads and
-# does not own: subsystem 1 its copy `y2^(1)`, subsystem 2 its copies `z^(2)` and `y1^(2)`.
-# Each subproblem minimises its objective term plus the augmented Lagrangian penalty
-# `φ = vᵀc + ‖w ∘ c‖²` on every consistency `c = copy − original` (Eq. 20), and holds its own
-# constraint and bounds. Sellar has no `f0`, `g0`, `h0`, so nothing else is relaxed. The
-# decomposed problem is solved by Section 5's two loops, both in the graph:
-#
-# - inner, block coordinate descent (nonlinear Gauss-Seidel): a fixed point over the two
-#   subproblems, owning copies of what subproblem 1 reads of subproblem 2;
-# - outer, the method of multipliers (Eq. 24): a fixed point owning the vector `v` of
-#   multiplier estimates, holding `v = v⁺` where `v⁺ = v + 2 w² c` at the inner loop's answer,
-#   the inner loop nested in it. Its Picard iteration is that update.
-#
-# The weight `w` is an input, fixed: Eq. 25 raises it only when `c` does not fall fast enough,
-# which needs the previous outer iteration's `c`, and the method of multipliers converges for a
-# fixed weight large enough. Tosserams et al. write `c` as subsystem 1's value against
-# subsystem 2's; here it is each copy against its original, so `v` has the opposite sign on the
-# consistencies subsystem 1 copies.
-
-ALC_PARTS = (flat.part('subproblem_1', ('D1', 'F1', 'G1'), ('x1',),
-                       (cx.require('G1'), cx.N['bounds']['x1'], cx.N['bounds']['z1'],
-                        cx.N['bounds']['z2'], 'min_f1')),
-             flat.part('subproblem_2', ('D2', 'F2', 'G2'), (), (cx.require('G2'), 'min_f2')))
-
-MULTIPLIERS = Multiplier()(place('c'))
-
-
-def alc(base):
-    return base + flat.alc(
-        ALC_PARTS, 'opt', relaxing=cx.Penalising(augmented_lagrangian, (weight, MULTIPLIERS)),
-        update=cx.MultiplierUpdating(multiplier_update, MULTIPLIERS, flat.node('multipliers'),
-                                     (weight,)),
-        scalarising=FOLD)
-
-
 # ---------------------------------------------------------------- QSD (Eqs. 23-24, Fig. 16)
 #
 # Quasi-separable decomposition, `D1` its only discipline: `D2` has no local design variable,
@@ -346,28 +248,6 @@ def qsd(base):
             + Nest(SUBPROBLEM_1, SYSTEM))
 
 
-# ---------------------------------------------------------------- ASO (Eqs. 25-26, Fig. 17)
-#
-# Asymmetric subspace optimisation, the preset: one discipline optimised inside the MDA, the
-# other only analysed there. Sellar's `D2` has no local design variable, so `D1` is optimised:
-# the one part, owning `x1` and holding `g1`. The system optimiser owns `z`, minimises `f`, and
-# holds `g2`, the constraint of the discipline not optimised. The MDA owns the copy `ŷ1`, read
-# by `D2`, and holds `ŷ1 = y1`; each MDA iteration runs `D2`, then the subproblem, each of whose
-# iterations runs `D1` alone, as Martins & Lambe's Algorithm 11 runs them. The subproblem
-# minimises the system optimiser's `f` with `ŷ1` fixed, where `f2` is a constant: it minimises
-# `f1`, restated here for it, since the declared `min f1` is the system optimiser's.
-
-ASO_PARTS = (flat.part('subproblem_1', ('D1', 'F1', 'G1'), ('x1',),
-                       (cx.require('G1'), cx.N['bounds']['x1'], 'subproblem_1_f1')),)
-
-
-def aso(base):
-    return (base
-            + insert(flat.node('subproblem_1_f1'), condition(objectives=(cx.Objective(f1, cx.Min),)))
-            + flat.aso(ASO_PARTS, 'opt', cx.GaussSeidelOrdered((D2_NODE, SUBPROBLEM_1)),
-                       scalarising=FOLD))
-
-
 # ---------------------------------------------------------------- BLISS-2000 (Eqs. 16-17, Fig. 12)
 #
 # NOT THE SAME METHOD. Published BLISS-2000 exchanges surrogate models of the subproblem
@@ -405,54 +285,12 @@ def bliss2000(base):
 
 # ---------------------------------------------------------------- how each plan runs
 #
-# Whether the system subproblem takes finite differences (it reads a nested constrained
-# solve), where the run starts if not at `START`, the starts of the unknowns `START` does not
-# hold, the inputs a plan adds, the outer loop of a penalty method, and how close the answer
-# must come. Every copy starts where what it copies does, and every fold weighs its objectives
-# equally (`sellar_helpers.values_of`).
-
-@dataclasses.dataclass(frozen=True)
-class Run:
-    differences : bool = False
-    '''Whether the system subproblem's SLSQP takes finite differences.'''
-    starts : dict = dataclasses.field(default_factory=dict)
-    inputs : dict = dataclasses.field(default_factory=dict)
-    tol : float = 1e-4
-    strict : bool = True
-    '''Whether a nested subproblem that does not converge stops the run.'''
-    system_strict : bool = True
-    '''Whether a system subproblem that does not meet its own convergence test stops the
-    run.'''
-    system_tol : float = 1e-7
-    '''The system subproblem's SLSQP tolerance.'''
-    stages : tuple[dict, ...] = ()
-    '''A penalty method's outer loop: the inputs of each stage, each run warm-started from the
-    last.'''
-    names : dict = dataclasses.field(default_factory=dict)
-    '''How the drawing writes a name this plan means differently.'''
-    note : str = ''
-    '''What the overview says beside its result.'''
-    state : dict = dataclasses.field(default_factory=dict)
-    '''Where the run starts, over `START`.'''
-
-    @property
-    def solvers(self) -> dict:
-        return dict(differences=self.differences, strict=self.strict,
-                    system_strict=self.system_strict, system_tol=self.system_tol)
-
-    def answer(self, model):
-        '''`model` run as this says: its answer at each of the optimum's names.'''
-        return run_staged(model, state=self.state, starts=self.starts, inputs=self.inputs,
-                          stages=self.stages, **self.solvers)
-
-    def xdsm(self, model):
-        '''`model`'s XDSM, with the solvers this runs it with.'''
-        return xdsm(model, self.names, **self.solvers)
-
+# Each plan's `sellar_helpers.Run`: whether the system subproblem takes finite differences,
+# the starts and inputs it adds, its outer loop, and how close the answer must come.
 
 # WORKAROUND(FR-12): the outer loops as data, run outside the graph.
 WEIGHTS = tuple({weight: w} for w in (1.0, 10.0, 100.0, 1000.0, 10000.0))
-'''Martins & Lambe's weight update (Algorithms 7, 8): the weight raised tenfold per stage.'''
+'''Martins & Lambe's weight update (Algorithm 8): the weight raised tenfold per stage.'''
 
 BARRIERS = tuple({barrier: mu} for mu in (1.0, 1e-1, 1e-2, 1e-3, 1e-4, 1e-6))
 '''EPD's barrier on its elastic variables, lowered tenfold per stage, its weight fixed.'''
@@ -460,32 +298,18 @@ BARRIERS = tuple({barrier: mu} for mu in (1.0, 1e-1, 1e-2, 1e-3, 1e-4, 1e-6))
 ELASTIC_STARTS = {v: 1.0 for d in ('D1', 'D2') for k in range(3)
                   for v in (ElasticPlus()(place(f'{d}_{k}')), ElasticMinus()(place(f'{d}_{k}')))}
 
-CO_NAMES = {'^discrepancy.subproblem_1': 'J_1', '^discrepancy.subproblem_2': 'J_2'}
-'''CO's discrepancies are its inconsistencies.'''
-
-
 RUNS = {
-    'SAND':       Run(),
-    'IDF':        Run(),
     'AAO':        Run(),
-    'MDF':        Run(),
-    'CO1':        Run(True, tol=1e-3, names=CO_NAMES),
-    'CO2':        Run(True, tol=2e-3, names=CO_NAMES),
-    'IPD':        Run(True, tol=5e-3, stages=WEIGHTS),
-    'EPD':        Run(True, ELASTIC_STARTS, {weight: 10.0}, tol=1e-3, stages=BARRIERS,
-                      names={'^weighted.opt': r'\Sigma\Phi'}),
-    'ATC':        Run(False, tol=1e-3, stages=WEIGHTS),
-    'ALC':        Run(False, {MULTIPLIERS: jnp.zeros(4)}, {weight: 1.0}, names=ALC_NAMES,
-                      note='weight fixed at 1; the multipliers are updated in the graph'),
     'QSD':        Run(True, {Budget()(place('D1')): 4.0, Margin()(place('D1')): 0.0},
                       tol=1e-3, system_strict=False,
                       names={'^weighted.opt': r'f_2 + b_1',
                              '^subproblemobjective.subproblem_1': r'-s_1'},
                       note='system subproblem stopped at its iteration limit'),
-    'ASO':        Run(True, tol=1e-3, state={'z1': 3.0, 'z2': 1.0},
-                      note='started from z = (3, 1)'),
     'BLISS-2000': Run(True, {Weight()(place('D1')): 1.0}, tol=1e-3,
                       names={'^subproblemobjective.subproblem_1': r'w_1 y_1'},
                       note='subproblems solved exactly, without surrogates'),
+    'IPD':        Run(True, tol=5e-3, stages=WEIGHTS),
+    'EPD':        Run(True, ELASTIC_STARTS, {weight: 10.0}, tol=1e-3, stages=BARRIERS,
+                      names={'^weighted.opt': r'\Sigma\Phi'}),
 }
 '''Each plan by its name, and how it runs.'''
