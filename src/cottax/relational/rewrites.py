@@ -1,12 +1,14 @@
 '''The rewrites on a relational condition: `Determine` and `Undetermine`, which name and drop
-its unknowns; `FixedPointCut`, cuts closed by a problem on their copies; `Relax`, relations
-minimised instead of held; and `Scalarise`, a problem's objectives folded into one.'''
+its unknowns; `FixedPointCut`, cuts closed by a problem on their copies, and `LinkCut`, cuts
+held to their places by one; `Relax`, relations minimised instead of held, and `Hold`,
+relations a problem holds besides; `Scalarise`, a problem's objectives folded into one; and
+`OuterLoop`, places held fixed made the unknowns of a fixed point around a problem.'''
 
 import dataclasses
 from collections.abc import Iterator, Sequence
 
 from ..core import (
-    Composite, ConditionalNode, Cut, FunctionalNode, GraphOp, Insert, Label, Graph, Place,
+    Composite, ConditionalNode, Cut, FunctionalNode, GraphOp, Insert, Label, Graph, Nest, Place,
     Replace, SetOwnsInside, Violation,
 )
 from ..core.conditional.ops import chooses_unknowns
@@ -200,6 +202,47 @@ class Relax[N: Label, V: Place](Composite[N, V]):
         return f'relax({len(self.pairs)} pairs{off} -> min {self.discrepancy} in {self.into} @ {self.at})'
 
 
+def check_held(op: 'Hold') -> Iterator[Violation]:
+    '''Something is held, each pair a place and a place or zero.'''
+    if not op.pairs:
+        yield NothingHeld()
+    if odd := tuple(p for p in op.pairs if not (isinstance(p, tuple) and len(p) == 2
+                                                and p[0] is not None)):
+        yield NotAPair(odd)
+
+
+def check_holds_undriven(op: 'Hold', graph: Graph) -> Iterator[Violation]:
+    '''`into` is an undriven relational problem.'''
+    node = graph[op.into] if op.into in graph else None
+    if not isinstance(node, ConditionalNode) or not isinstance(node.condition, RelationalCondition):
+        yield NotRelationalProblem(op.into)
+    elif node.driver is not None:
+        yield HoldsDriven(op.into)
+
+
+class Hold[N: Label, V: Place](Composite[N, V]):
+    '''
+    Relations a problem holds besides its own: `a = b` for each pair, `a = 0` where `b` is
+    `None`, after its relations. What a problem holds of what others minimise (CO's top: each
+    part's discrepancy at zero, or the pairs the parts relax).
+    '''
+
+    into  : N
+    pairs : tuple[tuple[V, V | None], ...]
+
+    checks = (check_held,)
+    checks_graph = (check_holds_undriven,)
+
+    def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        node = graph[self.into]
+        relations = (*node.condition.relations, *(Relation(a, b, Eq) for a, b in self.pairs))
+        return (Replace({self.into: dataclasses.replace(node, condition=dataclasses.replace(
+            node.condition, relations=relations))}),)
+
+    def __repr__(self) -> str:
+        return f'hold({len(self.pairs)} in {self.into})'
+
+
 # ---------------------------------------------------------------- objectives, folded
 
 def check_folds_several(op: 'Scalarise', graph: Graph) -> Iterator[Violation]:
@@ -253,6 +296,49 @@ class Scalarise[N: Label, V: Place](Composite[N, V]):
         return f'scalarise({self.problem} -> min {self.weighted} @ {self.at})'
 
 
+# ---------------------------------------------------------------- an outer loop
+
+def check_loop(op: 'OuterLoop') -> Iterator[Violation]:
+    '''Something is updated, one update per unknown.'''
+    if not op.unknowns or len(op.unknowns) != len(op.updated):
+        yield NotOnePerUnknown(op.unknowns, op.updated)
+
+
+class OuterLoop[N: Label, V: Place](Composite[N, V]):
+    '''
+    Places the problems inside read as fixed, made the unknowns of a fixed point around them:
+    a node at `update_at` reads `reads` and owns `updated`, one per unknown; a condition at
+    `at` owns `unknowns` and holds `u = u⁺` for each; `inner` is nested in it, so every
+    iteration solves `inner` at the unknowns and updates them from its answer. ALC's method
+    of multipliers, the update a body handed in.
+    '''
+
+    inner     : N
+    at        : N
+    '''Where the fixed point binds.'''
+    unknowns  : tuple[V, ...]
+    updated   : tuple[V, ...]
+    reads     : tuple[V, ...]
+    '''What the update reads, in order: its parameters, the unknowns, what it is computed from.'''
+    update_at : N
+    '''Where the update binds.'''
+    attributes : OrderedMap = converted(as_ordered_map, default={})
+    '''What the update's node carries, its implementation among them, handed in by a consumer.'''
+
+    checks = (check_loop,)
+
+    def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        update = FunctionalNode(self.reads, self.updated, attributes=self.attributes)
+        loop = ConditionalNode(RelationalCondition(
+            relations=tuple(Relation(u, n, Eq) for u, n in zip(self.unknowns, self.updated)),
+            objectives=(), owns_inside=self.unknowns, reads_outside=()))
+        return (Insert({self.update_at: update}), Insert({self.at: loop}), Nest(self.inner, self.at))
+
+    def __repr__(self) -> str:
+        return (f'outer_loop({", ".join(map(str, self.unknowns))} around {self.inner} @ {self.at}, '
+                f'updated @ {self.update_at})')
+
+
 # ----------------------------------------------------------------- violation finals
 
 class NotRelationalProblem(Violation):
@@ -268,6 +354,23 @@ class NotAPair(Violation):
     pairs : tuple
     error    = TypeError
     template = '{pairs!r}: a pair is two places, the two sides of a relation `a = b`'
+
+class NothingHeld(Violation):
+    error    = ValueError
+    template = 'hold(): nothing held'
+
+class HoldsDriven(Violation):
+    problem : Label
+    error    = ValueError
+    template = ('{problem!r} is driven: a relation added to it would change what its driver '
+                'answers -- hold it before the problem is assigned')
+
+class NotOnePerUnknown(Violation):
+    unknowns : tuple
+    updated  : tuple
+    error    = ValueError
+    template = ('outer_loop: unknowns {unknowns!r} and updates {updated!r} -- one update per '
+                'unknown, and at least one')
 
 class RelaxesDriven(Violation):
     problem : Label

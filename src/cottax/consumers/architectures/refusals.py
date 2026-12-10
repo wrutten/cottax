@@ -254,10 +254,46 @@ class PartOffCycle(Violation):
                 'list the models computing what it holds from them')
 
 
+# ---------------------------------------------------------------- a distributed preset
+
+
+class ChoiceMissing(Violation):
+    preset : str
+    choice : str
+    error    = TypeError
+    template = ('{preset} relaxes its links and was handed no {choice} -- hand one in, with '
+                'its body: `{choice}=Penalising(phi)`')
+
+
+class ChoiceNotTaken(Violation):
+    preset : str
+    choice : str
+    error    = TypeError
+    template = ('{preset} has no outer loop, so it takes no {choice} -- leave it out, or '
+                'write the loop by hand around the preset')
+
+
+class NoPart(Violation):
+    preset : str
+    count  : int
+    error    = ValueError
+    template = ('{preset} optimises one part inside the system\'s analysis, and was handed '
+                '{count} -- list one part')
+
+
+class PartCoupledInside(Violation):
+    part  : str
+    cycle : tuple
+    error    = ValueError
+    template = ('{part}\'s own models couple ({cycle!r}): placing a part inside nests, which a '
+                'preset cannot yet place among the parts (plan R36) -- close that cycle '
+                'before, or list the coupled models in separate parts')
+
+
 __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'NestedAlready', 'ClosuresCollide',
            'NothingToCombine', 'NodeTwice', 'NotAddable', 'NotOfKind', 'CarriesAttributes', 'FoldsDriven',
            'OrderMismatch', 'CycleTooLarge', 'KeyRepeats', 'NoRule', 'SeveralRules',
            'NotInGraph', 'TopClaimed', 'ClaimedTwice', 'ListedAsWrongKind', 'PartNameTaken',
            'PartNested', 'UnknownOwnedElsewhere', 'PartHasObjective', 'LocalInTop',
            'RemainderNotEmpty', 'PartStatesNothing', 'PartOwnsNothing', 'PartReadsOutside',
-           'PartOffCycle']
+           'PartOffCycle', 'ChoiceMissing', 'ChoiceNotTaken', 'NoPart', 'PartCoupledInside']

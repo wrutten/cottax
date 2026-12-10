@@ -11,7 +11,9 @@ rewrites      programme      classification   (rewrites: Determine / Undetermine
                               ||               FixedPointCut, cuts closed by a problem,
                               ||               LinkCut, cuts held to their places by one,
                               ||               Relax, relations minimised instead of held,
-                              ||               and Scalarise, objectives folded into one;
+                              ||               Hold, relations held besides, Scalarise,
+                              ||               objectives folded into one, and OuterLoop,
+                              ||               fixed places iterated around a problem;
                               \/               programme: Programme, a condition read as a
                              contracts         nonlinear programme, places only;
                                                classification: the shapes, as predicates;
@@ -30,7 +32,9 @@ from .classification import (
     is_multi_objective, is_optimise, is_root_find,
     is_unconstrained_optimise,
 )
-from .rewrites import Determine, FixedPointCut, LinkCut, Relax, Scalarise, Undetermine
+from .rewrites import (
+    Determine, FixedPointCut, Hold, LinkCut, OuterLoop, Relax, Scalarise, Undetermine,
+)
 from .programme import Programme, Scaling, programme
 
 __all__ = [
@@ -38,6 +42,7 @@ __all__ = [
     'is_constrained_optimise', 'is_equalities', 'is_feasibility', 'is_fixed_point',
     'is_multi_objective', 'is_optimise', 'is_root_find',
     'is_unconstrained_optimise',
-    'Determine', 'Undetermine', 'FixedPointCut', 'LinkCut', 'Relax', 'Scalarise',
+    'Determine', 'Undetermine', 'FixedPointCut', 'LinkCut', 'Relax', 'Hold', 'Scalarise',
+    'OuterLoop',
     'Programme', 'Scaling', 'programme',
 ]

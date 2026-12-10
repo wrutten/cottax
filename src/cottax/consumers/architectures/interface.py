@@ -5,7 +5,9 @@ Interface for the architectures.
 2. How a group of cuts is closed: `Closing`, chosen
 3. How a problem is linked to places it does not own: `Linking`, chosen
 4. How relations are relaxed into an objective: `Relaxing`, chosen
-5. How a problem's objectives become one: `Scalarising`, chosen
+5. How what a problem holds fixed is updated around it: `Updating`, chosen
+6. How a problem's objectives become one: `Scalarising`, chosen
+7. What a distributed preset reads of a condition: `ConditionReading`, chosen
 
 ```
 ModelReading  not_implicit(graph, problem)      why it is not an implicit model: refusals, none if it is
@@ -18,7 +20,11 @@ Linking       __call__(owner, group)            the op giving `owner` a copy of 
               bound_at(owner, group)            the node name of the condition holding the copies
 Relaxing      __call__(into, place, pairs,      the op minimising a penalty over the pairs in
                        sources)                 `into`, their relations taken off `sources`
+              held(into, pairs)                 the op having `into` hold `a = b` (or `a = 0`) besides
+Updating      __call__(inner, pairs)            the op iterating what `inner` holds fixed around it
 Scalarising   __call__(problem, place)          the op folding the problem's objectives into one
+ConditionReading objectives(condition)          the places a condition minimises
+              relations(condition)              each relation, with the places it reads
 ```
 
 A problem's `place` is the place its node name reads as, which the surface derives: where a
@@ -133,6 +139,29 @@ class Relaxing[N: Label, V: Place](Frozen, Choice):
         '''The op having `into` (its name read as the place `place`) minimise a penalty over
         `pairs`, each pair's relation taken off whichever of `sources` states it.'''
 
+    @abstractmethod
+    def held(self, into: N, pairs: tuple[tuple[V, V | None], ...]) -> GraphOp[N, V]:
+        '''The op having `into` hold `a = b` for each pair besides its own relations, `a = 0`
+        where `b` is `None`: what a problem holds of what others minimise (CO's top).'''
+
+
+class Updating[N: Label, V: Place](Frozen, Choice):
+    '''
+    How what the problems inside hold fixed is updated around them: the op making it the
+    unknowns of a fixed point around `inner`, each iteration updating it from the answer.
+    (i.e. conventionally ALC's method of multipliers, the update a body handed in)
+
+    Handed in as:
+
+    a distributed preset's `update`, e.g. `cx.flat.alc(parts, relaxing=..., update=
+    MultiplierUpdating(multiplier_update, V, at))`.
+    '''
+
+    @abstractmethod
+    def __call__(self, inner: N, pairs: tuple[tuple[V, V], ...]) -> GraphOp[N, V]:
+        '''The op iterating around `inner`, the update reading `pairs`, each pair's two
+        places in order.'''
+
 
 class Scalarising[N: Label, V: Place](Frozen, Choice):
     '''
@@ -151,4 +180,27 @@ class Scalarising[N: Label, V: Place](Frozen, Choice):
         `place`).'''
 
 
-__all__ = ['ModelReading', 'Closing', 'Linking', 'Relaxing', 'Scalarising']
+class ConditionReading[V: Place](Frozen, Choice):
+    '''
+    What a distributed preset reads of a condition, which only its language can say: what it
+    minimises, and each relation with the places it reads. Asked of the parts and the top a
+    preset builds; nothing registers it per condition class, since no architecture places a
+    problem by it.
+
+    Handed in as:
+
+    a distributed preset's `reading`, bound by the surface: `cx.flat.co(parts, ...)`.
+    '''
+
+    @abstractmethod
+    def objectives(self, condition: Condition) -> tuple[V, ...]:
+        '''The places `condition` minimises or maximises, in its order; none for a condition
+        stating no objective.'''
+
+    @abstractmethod
+    def relations(self, condition: Condition) -> tuple[tuple[Any, tuple[V, ...]], ...]:
+        '''Each relation of `condition`, with the places it reads, in order.'''
+
+
+__all__ = ['ModelReading', 'Closing', 'Linking', 'Relaxing', 'Updating', 'Scalarising',
+           'ConditionReading']

@@ -418,11 +418,12 @@ def test_the_assembly_defines_only_what_is_pinned():
 
 
 CONDITION_NODES = {'declare', 'requirement', 'satisfy', 'optimise', 'run', 'valued', 'assess',
-                   'copy', 'reading', 'parameter_reads', 'term', 'per_place', 'scaling'}
+                   'copy', 'reading', 'parameter_reads', 'term', 'per_place', 'scaling', 'part'}
 '''What a part offers beside the kinds it declares (`declares`) and the ops it builds: the
 model declared, relational's condition nodes, a run on values written by name or held in a
 caller's structure, a driver's scales written by name for such a run, where its cuts put a
-copy, and a declaring part's conventions, changed or asked.'''
+copy, a part of a partition written by name for a distributed architecture, and a declaring
+part's conventions, changed or asked.'''
 
 
 def test_a_part_writes_or_runs_the_model_and_never_draws_it():

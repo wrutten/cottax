@@ -2,20 +2,22 @@
 is no implicit model; offers its closing, `FixedPointClosing`, each group of cuts closed by a
 `FixedPointCut`; its linking, `LocalLinking`, each group linked by a `LinkCut` to copies
 named after their owner; its relaxing, `Penalising`, a penalty body handed in and built by `Relax`;
-and its scalarising, `WeightedScalarising`, a fold body handed in and built by `Scalarise`.'''
+its updating, `MultiplierUpdating`, an update body handed in and built by `OuterLoop`; its
+scalarising, `WeightedScalarising`, a fold body handed in and built by `Scalarise`; and its
+reading, `RelationalReading`, what a preset reads of a relational condition.'''
 
 from ...core import Cut, FunctionalNode, Label, Local, Place, PlaceToPlace, Violation, Dependencies
 from ...consumers.architectures.interface_types import ToCut
 from ...core.frozen import answers, choice
 from ...core.realisation import Implementation
 from ...consumers.architectures.interface import (
-    Closing, Linking, ModelReading, Relaxing, Scalarising,
+    Closing, ConditionReading, Linking, ModelReading, Relaxing, Scalarising, Updating,
 )
 from ...consumers.architectures.interface_types import At
 from ..classification import is_equalities
-from ..mints import Discrepancy, Weighted, Weights
+from ..mints import Discrepancy, Updated, Weighted, Weights
 from ..relational_condition import RelationalCondition
-from ..rewrites import FixedPointCut, LinkCut, Relax, Scalarise
+from ..rewrites import FixedPointCut, Hold, LinkCut, OuterLoop, Relax, Scalarise
 
 
 @answers(RelationalCondition)
@@ -99,8 +101,32 @@ class Penalising[N: Label, V: Place](Relaxing[N, V]):
         return Relax(into, tuple(pairs), Discrepancy()(into), Discrepancy()(place),
                      tuple(self.parameters), tuple(sources), {Implementation: self.phi})
 
+    def held(self, into: N, pairs: tuple[tuple[V, V | None], ...]) -> Hold[N, V]:
+        return Hold(into, tuple(pairs))
+
     def __repr__(self) -> str:
         return f'penalising({getattr(self.phi, "__name__", self.phi)!r})'
+
+
+@choice(Updating)
+class MultiplierUpdating[N: Label, V: Place](Updating[N, V]):
+    '''The update handed in as a body, `update(*parameters, multipliers, *pairs)`, giving the
+    multipliers' next estimate: the multipliers, a place φ reads as fixed until now, become
+    the unknown of a fixed point at `at` holding `v = ^updated.v`, the update bound at
+    `^updated.<at>`. Built by `OuterLoop`.'''
+
+    update      : object
+    multipliers : V
+    at          : N
+    parameters  : tuple[V, ...] = ()
+
+    def __call__(self, inner: N, pairs: tuple[tuple[V, V], ...]) -> OuterLoop[N, V]:
+        return OuterLoop(inner, self.at, (self.multipliers,), (Updated()(self.multipliers),),
+                         (*self.parameters, self.multipliers, *(v for p in pairs for v in p)),
+                         Updated()(self.at), {Implementation: self.update})
+
+    def __repr__(self) -> str:
+        return f'multiplier_updating({getattr(self.update, "__name__", self.update)!r})'
 
 
 @choice(Scalarising)
@@ -117,6 +143,24 @@ class WeightedScalarising[N: Label, V: Place](Scalarising[N, V]):
 
     def __repr__(self) -> str:
         return f'weighted_scalarising({getattr(self.body, "__name__", self.body)!r})'
+
+
+@choice(ConditionReading)
+class RelationalReading[V: Place](ConditionReading[V]):
+    '''A relational condition's objectives and relations; nothing of any other condition.'''
+
+    def objectives(self, condition) -> tuple[V, ...]:
+        if not isinstance(condition, RelationalCondition):
+            return ()
+        return tuple(o.place for o in condition.objectives)
+
+    def relations(self, condition) -> tuple:
+        if not isinstance(condition, RelationalCondition):
+            return ()
+        return tuple((r, r.terms) for r in condition.relations)
+
+    def __repr__(self) -> str:
+        return 'relational_reading()'
 
 
 class NotEqualities(Violation):

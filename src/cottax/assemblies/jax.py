@@ -40,7 +40,7 @@ from ..ode.consumers.declaration import OdeDeclaring, Rate
 from ..ode import consumers as _ode_answers  # noqa: F401
 from ..pytree import consumers as _pytree_answers  # noqa: F401
 from ..relational import consumers as _relational_answers  # noqa: F401
-from ..relational.consumers.architectures import FixedPointClosing
+from ..relational.consumers.architectures import FixedPointClosing, LocalLinking, RelationalReading
 from ..relational.consumers.declaration import (
     EqualityConstraint, FixedPoint, Implicit, InequalityConstraint, Problem, RelationalDeclaring,
     Residual,
@@ -86,6 +86,16 @@ class ShippedSurface(RelationalDeclaring, OdeDeclaring, RelationalEditing, Archi
         '''Each group closed by `copy = var`, the copy where `copies` says and the closure
         at `^closure.<the cycle's first member>`: one mint for a cut and a closing.'''
         return FixedPointClosing(self.copies, AtFirstMember(Closure()))
+
+    @property
+    def linking(self) -> LocalLinking:
+        '''Each owner's copies at `^local[<owner>].<place>`, held at `^local[<owner>].<owner>`.'''
+        return LocalLinking()
+
+    @property
+    def condition_reading(self) -> RelationalReading:
+        '''A relational condition's objectives and relations.'''
+        return RelationalReading()
 
 
 absolute = ShippedSurface(InFull(), Shipped(by_name=False))

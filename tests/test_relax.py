@@ -1,7 +1,9 @@
 '''
 `Relax` (`relational/rewrites.py`): relations minimised instead of held, a penalty φ over
-their pairs built in the graph; and the choices that build it and `Scalarise` for a preset,
-`Penalising` and `WeightedScalarising` (`relational/consumers/architectures.py`).
+their pairs built in the graph; `Hold`, relations held besides; `OuterLoop`, what was fixed
+iterated around a problem; and the choices that build them and `Scalarise` for a preset,
+`Penalising`, `MultiplierUpdating`, `WeightedScalarising`, and the `RelationalReading` a
+preset asks (`relational/consumers/architectures.py`).
 '''
 
 import jax.numpy as jnp
@@ -17,10 +19,13 @@ from cottax.core.realisation import Implementation, implementation_of, implement
 from cottax.pytree.path import NodePath, VarPath
 from cottax.relational import Eq, Le, Min, Objective, Relation, RelationalCondition, Relax
 from cottax.relational.contracts import ConstrainedMinimisation
-from cottax.relational.mints import Discrepancy, Weighted, Weights
-from cottax.relational.consumers.architectures import Penalising, WeightedScalarising
+from cottax.relational.mints import Discrepancy, Updated, Weighted, Weights
+from cottax.relational.consumers.architectures import (
+    MultiplierUpdating, Penalising, RelationalReading, WeightedScalarising,
+)
 from cottax.relational.rewrites import (
-    NotAPair, NothingRelaxed, NotRelationalProblem, PairNotStated, RelaxesDriven, Scalarise,
+    Hold, HoldsDriven, NotAPair, NothingHeld, NothingRelaxed, NotOnePerUnknown,
+    NotRelationalProblem, OuterLoop, PairNotStated, RelaxesDriven, Scalarise,
 )
 from graphs import graph_of, refusals
 
@@ -136,3 +141,47 @@ def test_relax_then_scalarise_minimises_the_objective_plus_the_penalty():
         out = flat.run(ran, {cx.Start: {'x': 0.0},
                              cx.Inputs: {'t': 3.0, cx.weights('p'): jnp.array([1.0, w])}})
         assert float(out['x']) == pytest.approx(at, abs=1e-5), w
+
+
+# ---------------------------------------------------------------- held besides, and an outer loop
+
+def test_hold_appends_each_pair_as_an_equality_and_a_lone_place_at_zero():
+    '''What CO's top holds of what its parts relax: the pairs, or each discrepancy at zero.'''
+    g = (Plan(linked()) + Hold(N('top'), ((YC, Y), (PHI, None)))).graph
+    assert g[N('top')].condition.relations[-2:] == (Relation(YC, Y, Eq), Relation(PHI, None, Eq))
+    assert g[N('top')].condition.unknowns == (Z, ZC)
+    assert repr(Hold(N('top'), ((YC, Y),))) == 'hold(1 in .top)'
+
+
+def test_hold_refuses_nothing_held_a_lone_zero_a_function_and_a_driver():
+    kinds = lambda op, g: [type(v) for v in refusals(op, g)]
+    assert [type(v) for v in violations(Hold, N('top'), ())] == [NothingHeld]
+    assert [type(v) for v in violations(Hold, N('top'), ((None, Y),))] == [NotAPair]
+    assert kinds(Hold(N('d'), ((YC, Y),)), linked()) == [NotRelationalProblem]
+    driven = (Plan(linked()) + absolute.assign(N('sub'), ConstrainedMinimisation)).graph
+    assert kinds(Hold(N('sub'), ((YC, Y),)), driven) == [HoldsDriven]
+    for v in (*violations(Hold, N('top'), ()), *refusals(Hold(N('sub'), ((YC, Y),)), driven)):
+        v.message
+
+
+def test_an_outer_loop_owns_what_was_fixed_and_holds_it_at_its_update():
+    '''ALC's method of multipliers: `w` was read as fixed by `sub`'s φ; the loop owns it,
+    holds `w = w⁺`, the update reading the pair, and nests `sub`.'''
+    relaxed = (Plan(linked()) + Relax(N('sub'), ((YC, Y),), N('phi'), PHI, (W,), (N('sub'),))).graph
+    op = MultiplierUpdating(squared_norm, W, N('loop'))(N('sub'), ((YC, Y),))
+    g = (Plan(relaxed) + op).graph
+    assert isinstance(op, OuterLoop) and op.update_at == Updated()(N('loop'))
+    assert g[N('loop')].owns == (W,) and g.within[N('sub')] == N('loop')
+    assert g[N('loop')].condition.relations == (Relation(W, Updated()(W), Eq),)
+    assert g[op.update_at].reads == (W, YC, Y) and g[op.update_at].owns == (Updated()(W),)
+    assert implementation_of(g[op.update_at]) is squared_norm
+    assert [type(v) for v in violations(OuterLoop, N('sub'), N('loop'), (W,), (), (), N('u'))] \
+        == [NotOnePerUnknown]
+    assert repr(op) == 'outer_loop(.w around .sub @ .loop, updated @ ^updated.loop)'
+
+
+def test_the_relational_reading_answers_a_relational_condition_and_nothing_else():
+    sub = linked()[N('sub')].condition
+    assert RelationalReading().objectives(sub) == (F,)
+    assert RelationalReading().relations(sub) == ((Relation(YC, Y, Eq), (YC, Y)),)
+    assert RelationalReading().objectives(object()) == () == RelationalReading().relations(object())

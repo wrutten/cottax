@@ -39,3 +39,8 @@ class Discrepancy(Mint):
 class Weighted(Mint):
     '''A problem's objectives folded by its weights into one, `^weighted.<the problem>`: the
     place the problem minimises, and the node that folds them (`Scalarise`).'''
+
+
+class Updated(Mint):
+    '''An outer loop's unknown after one update, `^updated.<the unknown>`, and the node
+    updating it, `^updated.<the loop>` (`OuterLoop`).'''
