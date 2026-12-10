@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..core import (
-    Closure, Copy, Mint, PlaceToPlace,
+    Closure, Copy, Local, Mint, PlaceToPlace,
 )
 from ..consumers.architectures.cut_rules import (
     ByName, GaussSeidel, GaussSeidelMinimal, GaussSeidelOrdered, Jacobi, NoCuts,
@@ -15,9 +15,10 @@ from ..consumers.architectures.cut_rules import (
 from ..core.frozen import OrderedMap, choice
 from ..core.conditional import Start
 from ..consumers.architectures import (
-    IDF, MDA, MDF, SAND, AtFirstMember, Analysis, Architecture, Bodies, Boxes,
-    Architecting, CloseFunctionalCycles, Combine, Coupled, Disciplines, IndividualFeasible, Monolithic,
-    MultidisciplinaryFeasible, Resolution, Simultaneous, Solves,
+    ALC, ASO, ATC, CO, IDF, MDA, MDF, SAND, AtFirstMember, Analysis, Architecture, Bodies, Boxes,
+    ByReading, Architecting, CloseFunctionalCycles, Combine, Coupled, Disciplines, Distributed,
+    IndividualFeasible, Monolithic, MultidisciplinaryFeasible, Parts, PartsInTurn, PartsUnderTop,
+    Resolution, Simultaneous, Solves,
 )
 from ..consumers.execution import Runnable, Drive, Driving, Inputs, Results, Running
 from ..consumers.execution.jax_jit import Jittable, Traced
@@ -27,7 +28,8 @@ from ..pytree.consumers.execution import completed
 from ..pytree.consumers.declaration import Static
 from ..pytree.consumers.surface import InFull, N, PytreeLocator, Under, V, Var
 from ..relational import (
-    Eq, FixedPointCut, Le, Max, Min, Objective, Relation, RelationalCondition, Scaling,
+    Eq, FixedPointCut, Hold, Le, LinkCut, Max, Min, Objective, OuterLoop, Relation,
+    RelationalCondition, Relax, Scalarise, Scaling,
 )
 from ..relational.contracts import (
     ConstrainedMinimisation, FixedPointIteration, Minimisation, RootFinding, Scales,
@@ -40,7 +42,10 @@ from ..ode.consumers.declaration import OdeDeclaring, Rate
 from ..ode import consumers as _ode_answers  # noqa: F401
 from ..pytree import consumers as _pytree_answers  # noqa: F401
 from ..relational import consumers as _relational_answers  # noqa: F401
-from ..relational.consumers.architectures import FixedPointClosing, LocalLinking, RelationalReading
+from ..relational.consumers.architectures import (
+    FixedPointClosing, LocalLinking, MultiplierUpdating, Penalising, RelationalReading,
+    WeightedScalarising,
+)
 from ..relational.consumers.declaration import (
     EqualityConstraint, FixedPoint, Implicit, InequalityConstraint, Problem, RelationalDeclaring,
     Residual,
@@ -122,13 +127,17 @@ cond, require, lower, upper, target, scales, weights = (
                          _relational_mints.Lower(), _relational_mints.Upper(),
                          _relational_mints.Target(), _relational_mints.Scales(),
                          _relational_mints.Weights()))
+discrepancy, weighted, updated = (
+    Purpose(m) for m in (_relational_mints.Discrepancy(), _relational_mints.Weighted(),
+                         _relational_mints.Updated()))
 rate, initial, span, kinks, jumps, times, trajectory = (
     Purpose(m) for m in (_ode_mints.Rate(), _ode_mints.Initial(), _ode_mints.Span(),
                          _ode_mints.Kinks(), _ode_mints.Jumps(), _ode_mints.Times(),
                          _ode_mints.Trajectory()))
 '''Each shipped purpose, called on a name as written for the name derived from it:
 `cx.copy('y_2')` is `^copy['y_2']`, `cx.solve('f')` the problem named after `f`,
-`cx.given.beside('y', 'k')` a read written as a value.'''
+`cx.given.beside('y', 'k')` a read written as a value. A problem's own copy takes its owner,
+`cx.Purpose(cx.Local(flat.node('opt')))('z')` for `^local[opt].z`.'''
 
 
 def _drawn(model: Any, kw: Mapping[str, Any]) -> tuple[Any, dict]:
@@ -182,9 +191,10 @@ __all__ = [
     'EqualityConstraint', 'Problem', 'Tagged',
     'Surface', 'Part', 'Declaring', 'Editing', 'RelationalDeclaring', 'RelationalEditing',
     'Architecting', 'Driving', 'ShippedSurface', 'Drive', 'RolePlaces', 'core_role_places',
-    'Mint', 'Copy', 'Closure', 'Purpose',
+    'Mint', 'Copy', 'Closure', 'Local', 'Purpose',
     'copy', 'closure', 'given', 'start', 'steps', 'solve', 'cond', 'require', 'lower', 'upper',
-    'target', 'scales', 'weights', 'rate', 'initial', 'span', 'kinks', 'jumps', 'times', 'trajectory',
+    'target', 'scales', 'weights', 'discrepancy', 'weighted', 'updated',
+    'rate', 'initial', 'span', 'kinks', 'jumps', 'times', 'trajectory',
     'Locator', 'Conventions', 'Shipped', 'PytreeLocator', 'Under', 'InFull',
     'Scope', 'flat', 'absolute', 'Declared', 'tags_of',
     'Static', 'DictKey', 'GetAttrKey', 'SequenceKey',
@@ -192,7 +202,10 @@ __all__ = [
     'GaussSeidel', 'GaussSeidelMinimal', 'GaussSeidelOrdered', 'Jacobi', 'NoCuts', 'ByName',
     'CloseFunctionalCycles', 'Architecture', 'Monolithic', 'Coupled', 'MultidisciplinaryFeasible',
     'IndividualFeasible', 'Simultaneous', 'Analysis', 'MDF', 'IDF', 'SAND', 'MDA', 'Boxes',
-    'Bodies', 'Disciplines', 'Solves', 'Resolution',
+    'Bodies', 'Disciplines', 'Solves', 'Resolution', 'ByReading',
+    'Parts', 'Distributed', 'ASO', 'CO', 'ATC', 'ALC', 'PartsUnderTop', 'PartsInTurn',
+    'LinkCut', 'Relax', 'Hold', 'OuterLoop', 'Scalarise',
+    'LocalLinking', 'Penalising', 'MultiplierUpdating', 'WeightedScalarising', 'RelationalReading',
     'Eq', 'Le', 'Min', 'Max', 'Objective', 'Relation', 'RelationalCondition',
     'RootFinding', 'FixedPointIteration', 'Minimisation', 'ConstrainedMinimisation',
     'WeightedMinimisation', 'Weights',
