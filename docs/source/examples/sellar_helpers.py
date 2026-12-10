@@ -1,10 +1,9 @@
 '''
 Sellar (Sellar, Batill & Renaud 1996) and what running its architectures takes: the base every
-plan starts from; the names the written-out plans of `distributed_architectures.py` insert, and
-the bodies of their functions; how a plan is drawn; a finite-difference Jacobian for a system
-subproblem over nested constrained solves; and running a plan against the literature's optimum.
-The preset plans, with what they hand in, are written in `distributed_architectures_i.ipynb`,
-which runs every plan.
+plan starts from; for the plans written out op by op, the names of what they insert, the nodes
+they insert and the bodies of their functions; how a plan is drawn; a finite-difference Jacobian
+for a system subproblem over nested constrained solves; and running a plan against the
+literature's optimum. `distributed_architectures_i.ipynb` writes out every plan and runs it.
 '''
 
 import dataclasses
@@ -17,6 +16,8 @@ from cottax.consumers.visualization.interface_types import Around
 from cottax.consumers.visualization.latex import LatexFormatter
 from cottax.consumers.visualization.latex.xdsm import LATIN_MODERN
 from cottax.core import ConditionalNode, FunctionalNode, Mint, mint_of
+from cottax.core.frozen import OrderedMap
+from cottax.core.plan import Insert
 from cottax.core.realisation import implemented
 
 
@@ -27,7 +28,7 @@ from cottax.core.realisation import implemented
 # constraint and the bounds of each design variable a requirement of its own; one optimiser,
 # bare, whose unknowns are the design variables. Nothing in it chooses an architecture, so
 # every plan, monolithic or distributed, starts from `sellar()`; how the terms are summed is the
-# plan's (`weighted_sum`). `D2` takes `√|y1|`, Sellar's form in GEMSEO and OpenMDAO, defined for
+# plan's (its fold). `D2` takes `√|y1|`, Sellar's form in GEMSEO and OpenMDAO, defined for
 # every target `ŷ1` an optimiser may try.
 
 @flat.function('y1')
@@ -161,7 +162,7 @@ SUBPROBLEM_1, SUBPROBLEM_2 = flat.node('subproblem_1'), flat.node('subproblem_2'
 z1_copy1, z2_copy1 = cx.Local(SUBPROBLEM_1)(z1), cx.Local(SUBPROBLEM_1)(z2)
 z1_copy2, z2_copy2 = cx.Local(SUBPROBLEM_2)(z1), cx.Local(SUBPROBLEM_2)(z2)
 y1_hat, y2_hat = cx.Copy()(y1), cx.Copy()(y2)
-weight, barrier = Weight()(place('w')), Barrier()(place('mu'))
+barrier = Barrier()(place('mu'))
 
 CONSISTENCY = {'D1': ((z1_copy1, z1), (z2_copy1, z2), (y1_hat, y1)),
                'D2': ((z1_copy2, z1), (z2_copy2, z2), (y2_hat, y2))}
@@ -218,7 +219,7 @@ NAMES = {
     '^weights.subproblem_1': r'\lambda_1', '^weights.subproblem_2': r'\lambda_2',
     'margins_1': 'S_1', 'weighted_1': r'w_1 y_1',
     '^response.y1': 'Y_1', '^response.y2': 'Y_2',
-    '^weight.w': 'w', '^weight.D1': 'w_1', '^barrier.mu': r'\mu',
+    '^weight.D1': 'w_1', '^barrier.mu': r'\mu',
     '^budget.D1': 'b_1', '^margin.D1': 's_1',
     '^loosened.g1': r'\bar{g}_1', '^loosened.f1': r'\bar{f}_1', '^loosened.x1': r'\bar{x}_1',
     **{f'^{part}.D{i}_{k}': f'{symbol}_{{{i},{k + 1}}}'
@@ -244,24 +245,13 @@ def formatter(names: dict[str, str] | None = None) -> LatexFormatter:
 
 # ---------------------------------------------------------------- what the inserted functions compute
 #
-# The bodies a written-out plan hands in, through `Penalising` or `scalarise` or on the node it
-# inserts; the presets' are the notebook's. One body per function block of Martins & Lambe's
-# figures, so a block is one node, not a chain of arithmetic. A node calls its body with one
-# argument per read, in order: a penalty its parameters, then each pair's two places, `copy,
-# original, copy, original, …`.
+# The bodies the written-out plans give the nodes they insert; the fold and the quadratic
+# penalty they share with the presets are the notebook's. One body per function block of
+# Martins & Lambe's figures, so a block is one node, not a chain of arithmetic. A node calls its
+# body with one argument per read, in order: its parameters, then each pair's two places,
+# `copy, original, copy, original, …`.
 #
 # WORKAROUND(FR-10): plain bodies, where a preset would insert formulas.
-
-def quadratic_penalty(w, *pairs):
-    '''`w · Σ (a − b)²` over `a1, b1, a2, b2, …`: a quadratic penalty, IPD's `Φ`.'''
-    return w * sum((a - b) ** 2 for a, b in zip(pairs[::2], pairs[1::2]))
-
-
-def weighted_sum(weights, *objectives):
-    '''`Σ w_k f_k`: a problem's objectives folded into one (`Scalarise`), so a
-    single-objective driver answers it. At equal weights, Sellar's `f = f1 + f2`.'''
-    return weights @ jnp.stack(objectives)
-
 
 def l1_penalty_with_barrier(w, mu, *quads):
     '''A subproblem's L1 penalty with a barrier on its elastic variables,
@@ -288,10 +278,35 @@ def multiply(a, b):
     return a * b
 
 
+# ---------------------------------------------------------------- the nodes they insert, one at a time
+
 def function_node(body, reads, owns):
     '''A function node's definition (not a graph operation): `body` over `reads`, owning
     `owns`.'''
     return implemented(FunctionalNode(tuple(reads), tuple(owns)), body)
+
+
+def condition(relations=(), objectives=(), parameters=()):
+    '''A condition node determining nothing, as a distributed plan inserts one (not a graph
+    operation).'''
+    return ConditionalNode(cx.RelationalCondition(
+        relations=tuple(relations), objectives=tuple(objectives), owns_inside=(),
+        reads_outside=tuple(parameters)))
+
+
+def insert(name, node):
+    '''`node` inserted at `name`: an `Insert` of one binding.'''
+    return Insert(OrderedMap(((name, node),)))
+
+
+def combine(into, *requirements):
+    '''`requirements` combined into the condition node at `into`, which keeps its binding.'''
+    return cx.Combine(into, (into, *requirements), cx.RelationalCondition)
+
+
+def problem(name, *requirements):
+    '''A problem at `name` made of `requirements`, determining nothing yet: one `Combine`.'''
+    return cx.Combine(name, requirements, cx.RelationalCondition)
 
 
 # ---------------------------------------------------------------- derivatives through a nested solve
@@ -338,7 +353,7 @@ class FiniteDifferences:
 
 def equal_weights(model: cx.Declared) -> dict:
     '''Every fold's weights, one per objective it folds, all one: the input `^weights.<the
-    problem>` that `weighted_sum` reads first.'''
+    problem>` that a fold reads first.'''
     weights = type(cx.weights.mint)
     return {d.reads[0]: jnp.ones(len(d.reads) - 1)
             for d in model.graph.definitions_of(FunctionalNode).values()

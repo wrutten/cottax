@@ -1,9 +1,8 @@
 '''The Sellar example (`docs/source/examples/`) against the current API: every plan
-`distributed_architectures_i.ipynb` builds, the presets in its own cells and the written-out
-plans from `distributed_architectures.py`, built, driven by the example's solvers, given its
-values and drawn, as the notebook runs it, without solving anything; and, slow, MDF and each
-distributed preset run to the literature's optimum within its tolerance. Whether the other plans
-converge is the notebook's.
+`distributed_architectures_i.ipynb` writes out, from a preset or op by op, built, driven by the
+example's solvers, given its values and drawn, as the notebook runs it, without solving anything;
+and, slow, MDF and each distributed preset run to the literature's optimum within its tolerance.
+Whether the other plans converge is the notebook's.
 
 The notebook's code cells run in order as one program, with `solve` keeping each plan and how it
 runs instead of running it, and nothing displayed.'''
@@ -29,10 +28,12 @@ from cottax.assemblies.jax import flat                                # noqa: E4
 from sellar_helpers import (                                           # noqa: E402
     OPTIMUM, START, declared_xdsm, sellar, values_of, with_solvers,
 )
-from distributed_architectures import RUNS                            # noqa: E402
 
 PRESETS = ('SAND', 'IDF', 'MDF', 'CO1', 'CO2', 'ATC', 'ALC', 'ASO')
-'''The plans the notebook builds from cottax's presets, in its order; `RUNS` holds the rest.'''
+'''The plans the notebook builds from cottax's presets, in its order.'''
+
+WRITTEN_OUT = ('AAO', 'QSD', 'BLISS-2000', 'IPD', 'EPD')
+'''The plans it writes out op by op, in its order.'''
 
 
 @functools.cache
@@ -56,14 +57,14 @@ def plans() -> dict:
 
 
 def test_the_notebook_builds_each_preset_and_each_written_out_plan():
-    assert list(plans()) == [*PRESETS, *RUNS]
+    assert list(plans()) == [*PRESETS, *WRITTEN_OUT]
 
 
 def test_the_declared_problem_draws():
     assert declared_xdsm(sellar()).startswith('<svg')
 
 
-@pytest.mark.parametrize('name', (*PRESETS, *RUNS))
+@pytest.mark.parametrize('name', (*PRESETS, *WRITTEN_OUT))
 def test_a_plan_builds_drives_takes_its_values_and_draws(name):
     model, how = plans()[name]
     inputs = {**how.inputs, **(how.stages[0] if how.stages else {})}
