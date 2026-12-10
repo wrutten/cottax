@@ -4,16 +4,12 @@ remainder, the checks (R21, R24, R32, R37, R38, R39, `LocalInTop`), stage 1's op
 part's box named after the part.
 
 The partitions are the recipes' (`docs/source/examples/distributed_architectures.py`), on
-Sellar as declared, with ASO's part objective stated beside the top, or with the objective as
-terms (a bare top, `F` gone, `min f1` and `min f2` beside it).
+Sellar as the tests declare it (`sellar_declared.py`), with ASO's part objective stated beside
+the top, or with the objective as terms (a bare top, `F` gone, `min f1` and `min f2` beside
+it).
 '''
 
-import sys
-from pathlib import Path
-
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'docs' / 'source' / 'examples'))
 
 import cottax.assemblies.jax as cx                                     # noqa: E402
 from cottax.assemblies.jax import flat                                 # noqa: E402
@@ -29,7 +25,7 @@ from cottax.consumers.architectures.parts import (                     # noqa: E
     built, check_parts, copies, members, moved_to_first, remainder,
 )
 from cottax.consumers.architectures import refusals as R               # noqa: E402
-from sellar_helpers import (                                           # noqa: E402
+from sellar_declared import (                                           # noqa: E402
     BOUND_NODES, D1_NODE, D2_NODE, F1_NODE, F2_NODE, F_NODE, G1_NODE, G2_NODE,
     SUBPROBLEM_1, SUBPROBLEM_2, SYSTEM, f, f1, f2, function_node, sellar, x1, y1, y2, z1, z2,
 )

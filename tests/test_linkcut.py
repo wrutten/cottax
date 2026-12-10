@@ -5,15 +5,11 @@ and the groups a distributed architecture links (`consumers/architectures/links.
 The groups are asked of Sellar after the parts are built, each part built here by hand as the
 recipes in `docs/source/examples/distributed_architectures.py` build their subproblems; the cut
 sets they give are the recipes' own (CO `:138`-`:142`, ATC `:261`-`:264`, ALC `:335`-`:337`),
-with `^local[<owner>]` in place of `Copy`, `Copy1` and `Copy2`.
+with `^local[<owner>]` in place of `Copy`, `Copy1` and `Copy2`, on Sellar as the tests declare it
+(`sellar_declared.py`).
 '''
 
-import sys
-from pathlib import Path
-
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'docs' / 'source' / 'examples'))
 
 import cottax.assemblies.jax as cx                                     # noqa: E402
 from cottax.core import Dependencies, Local, violations                # noqa: E402
@@ -27,7 +23,7 @@ from cottax.relational import (                                        # noqa: E
 )
 from cottax.relational.consumers.architectures import LocalLinking     # noqa: E402
 from cottax.relational.rewrites import CutTwice, NothingCut            # noqa: E402
-from sellar_helpers import (                                           # noqa: E402
+from sellar_declared import (                                           # noqa: E402
     BOUND_NODES, D1_NODE, D2_NODE, F1_NODE, F2_NODE, F_NODE, G1_NODE, G2_NODE,
     SUBPROBLEM_1, SUBPROBLEM_2, SYSTEM, sellar, x1, y1, y2, z1, z2,
 )

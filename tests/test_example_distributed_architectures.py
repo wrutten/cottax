@@ -1,7 +1,8 @@
 '''The Sellar plans (`docs/source/examples/distributed_architectures.py`) against the
 current API: every recipe in `RUNS` built, driven by the example's solvers, given its values
-and drawn, as the notebook does it, without solving anything. Whether each converges is the
-notebook's.'''
+and drawn, as the notebook does it, without solving anything; and, slow, MDF and each
+distributed preset run to the literature's optimum within its `RUNS` tolerance. Whether the
+other plans converge is the notebook's.'''
 
 import sys
 from pathlib import Path
@@ -16,7 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'docs' / 'source' /
 
 import cottax.assemblies.jax as cx                                    # noqa: E402
 from cottax.assemblies.jax import flat                                # noqa: E402
-from sellar_helpers import START, declared_xdsm, sellar, with_solvers  # noqa: E402
+from sellar_helpers import (                                           # noqa: E402
+    OPTIMUM, START, declared_xdsm, sellar, values_of, with_solvers,
+)
 from distributed_architectures import (                               # noqa: E402
     RUNS, aao, alc, aso, atc, bliss2000, co, epd, idf, ipd, mdf, qsd, sand,
 )
@@ -43,7 +46,16 @@ def test_a_recipe_builds_drives_takes_its_values_and_draws(name):
     how = RUNS[name]
     model = RECIPES[name](sellar())
     inputs = {**how.inputs, **(how.stages[0] if how.stages else {})}
-    values = {key: given for key, given in ((cx.Start, how.starts), (cx.Inputs, inputs))
-              if given}
-    flat.valued(with_solvers(model, **how.solvers), values, read_from={cx.Start: dict(START)})
+    flat.valued(with_solvers(model, **how.solvers), values_of(model, how.starts, inputs),
+                read_from={cx.Start: {**START, **how.state}})
     assert how.xdsm(model).startswith('<svg')
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('name', ('MDF', 'CO2', 'ATC', 'ALC', 'ASO'))
+def test_mdf_and_each_distributed_preset_reach_the_optimum(name):
+    '''CO1 is left out: its system subproblem holds more equalities than it has unknowns, which
+    SLSQP refuses, as Martins & Lambe warn.'''
+    how = RUNS[name]
+    answer = how.answer(RECIPES[name](sellar()))
+    assert {k: abs(answer[k] - OPTIMUM[k]) < how.tol for k in OPTIMUM} == {k: True for k in OPTIMUM}
