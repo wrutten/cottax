@@ -23,6 +23,13 @@ architectures                    (Architecture, its two scopes Monolithic and Co
  ||                               each box's body and whether it may be one; ByReading,
  ||                               both asked of the problem's ModelReading: Bodies,
  ||                               Disciplines, Solves; Resolution)
+ ||
+ ||   links                      (what a part links: targets, reads_of, not_produced)
+ ||    ||
+ \/    \/
+parts                            (Part, as the user lists it; Parts, the boxes of a partition;
+ ||                               the remainder; stage 1's ops, `built`; `check_parts`, R38
+ ||                               last, with the hooks only the language answers)
  \/
 part <-- declaration.interface   (part: Architecting, the four as a surface's methods, closed
                                   by the closing it holds)
@@ -41,11 +48,13 @@ from .architectures import (
     IndividualFeasible, Monolithic, MultidisciplinaryFeasible, OnCycle, Resolution, Simultaneous,
     Solves,
 )
+from .parts import Part, Parts
 
 __all__ = [
     'Architecture', 'Monolithic', 'Coupled',
     'MultidisciplinaryFeasible', 'IndividualFeasible', 'Simultaneous', 'Analysis',
     'MDF', 'IDF', 'SAND', 'MDA',
     'Boxes', 'ByReading', 'Bodies', 'Disciplines', 'Solves', 'OnCycle', 'Resolution',
+    'Part', 'Parts',
     'AtFirstMember', 'closed', 'CloseFunctionalCycles', 'Combine', 'Architecting',
 ]

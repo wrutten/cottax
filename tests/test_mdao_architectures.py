@@ -21,7 +21,7 @@ from cottax.consumers.architectures import (
     Monolithic, MultidisciplinaryFeasible, OnCycle, Simultaneous, Solves,
 )
 from cottax.consumers.architectures.architectures import (
-    body_of_problem, cuts_per_cycle_boxed, not_implicit, per_functional_cycle_boxed,
+    body_of_problem, cuts_per_cycle_boxed, first_member, not_implicit, per_functional_cycle_boxed,
 )
 import purposes
 from cottax.pytree.path import NodePath, VarPath
@@ -109,6 +109,9 @@ class Named(Boxes):
 
     def not_implicit(self, graph, problem):
         return () if problem in self.bodies else not_implicit(graph, problem)
+
+    def named(self, graph, block):
+        return first_member(graph, block)
 
     def __repr__(self) -> str:
         return 'named'

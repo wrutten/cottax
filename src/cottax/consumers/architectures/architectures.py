@@ -34,6 +34,11 @@ def body_of_problem[N: Label](graph: Graph[N, Any], problem: N) -> tuple[N, ...]
     return answer(ModelReading, graph[problem].condition).body(graph, problem)
 
 
+def first_member[N: Label](graph: Graph[N, Any], block: Sequence[N]) -> N:
+    '''The node of `block` bound first: what a box is named after, unless its boxes say.'''
+    return min(block, key=graph.nodes.index)
+
+
 def combines_as(node: Any) -> type | None:
     '''The kind `node` folds as, `None` where it folds into nothing or nobody answers.'''
     subject = node.condition if isinstance(node, ConditionalNode) else node
@@ -162,6 +167,10 @@ class Boxes[N: Label, V: Place](Frozen):
     def not_implicit(self, graph: Graph[N, V], problem: N) -> tuple[Violation, ...]:
         '''Why `problem` cannot stand as a box here; nothing if it can.'''
 
+    @abstractmethod
+    def named(self, graph: Graph[N, V], block: Sequence[N]) -> N:
+        '''The name the box holding `block` goes by, one of `block`: what a cut rule keys.'''
+
 
 class ByReading[N: Label, V: Place](Boxes[N, V]):
     '''Each problem asked through its `ModelReading`: its body the function nodes that are
@@ -172,6 +181,9 @@ class ByReading[N: Label, V: Place](Boxes[N, V]):
 
     def not_implicit(self, graph: Graph[N, V], problem: N) -> tuple[Violation, ...]:
         return not_implicit(graph, problem)
+
+    def named(self, graph: Graph[N, V], block: Sequence[N]) -> N:
+        return first_member(graph, block)
 
 
 # ---------------------------------------------------------------- the skeleton
@@ -534,7 +546,7 @@ def cuts_per_cycle_boxed[N: Label, V: Place](graph: Graph[N, V], boxes: Boxes[N,
     for p in enclosers(graph.definitions):
         trees.setdefault(chain(pairs, p)[-1], []).append(p)
     folded = set(boxes.folded(graph))
-    members = {min(block, key=graph.nodes.index): block                         # a box named after its first member
+    members = {boxes.named(graph, block): block                                 # as the boxes name it
                for block in ((*tree, *bodies[root]) if folded & set(tree) else bodies[root]
                              for root, tree in trees.items() if folded & set(tree) or len(bodies[root]) > 1)}
     if not members:

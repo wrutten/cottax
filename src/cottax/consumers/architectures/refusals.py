@@ -129,6 +129,135 @@ class SeveralRules(Violation):
                 'one key lies on one')
 
 
+# ---------------------------------------------------------------- the parts of a partition
+
+
+class NotInGraph(Violation):
+    part  : str
+    names : tuple
+    error    = KeyError
+    template = ('{part} lists {names!r}, which the graph does not hold -- a part lists '
+                'the declared model\'s nodes and places')
+
+
+class TopClaimed(Violation):
+    part : str
+    top  : str
+    error    = ValueError
+    template = ('{part} lists the top {top}: the top is what no part claims -- list the '
+                'conditions beside it instead, and the unknowns it gives up')
+
+
+class ClaimedTwice(Violation):
+    node  : str
+    parts : tuple
+    error    = ValueError
+    template = ('{node} is listed by {parts!r}: a model, a condition and a part\'s name '
+                'belong to one part -- list it once, or leave it to the remainder')
+
+
+class ListedAsWrongKind(Violation):
+    part   : str
+    node   : str
+    listed : str
+    found  : str
+    error    = TypeError
+    template = ('{part} lists {node} among its {listed}, and it is a {found} -- models are '
+                'function nodes, conditions condition nodes')
+
+
+class PartNameTaken(Violation):
+    part : str
+    error    = ValueError
+    template = ('{part} names a node the part does not list: its problem lands on a new '
+                'name or on one of its conditions -- rename the part')
+
+
+class PartNested(Violation):
+    part  : str
+    pairs : tuple
+    error    = ValueError
+    template = ('{part} holds nesting {pairs!r}: the parts are listed unnested -- `Unnest` '
+                'first, or start from the declared model')
+
+
+class UnknownOwnedElsewhere(Violation):
+    part    : str
+    unknown : str
+    owner   : str
+    error    = ValueError
+    template = ('{part} lists the unknown {unknown}, owned by {owner}: a part takes the '
+                'top\'s unknowns, or owns those its conditions own inside -- list it '
+                'with the part holding its owner')
+
+
+class PartHasObjective(Violation):
+    part      : str
+    condition : str
+    top       : str
+    error    = ValueError
+    template = ('{part} lists {condition}, which states an objective, and a CO part '
+                'minimises its discrepancy alone -- list {condition} with the remainder, '
+                'under {top}; its models may stay in the part, their output then a target')
+
+
+class LocalInTop(Violation):
+    top      : str
+    relation : str
+    part     : str
+    error    = ValueError
+    template = ('{top} states {relation}, whose unknowns are all {part}\'s: the top would '
+                'hold it over unknowns it gave up -- declare it as a requirement beside '
+                '{top}, and list it with {part}')
+
+
+class RemainderNotEmpty(Violation):
+    left : tuple
+    error    = ValueError
+    template = ('{left!r} claimed by no part, and the architecture has no master: the parts '
+                'claim every model and condition, and the remainder holds linking unknowns '
+                'alone -- list them with a part; an objective declared as a sum is declared '
+                'as terms, one beside each part')
+
+
+class PartStatesNothing(Violation):
+    part : str
+    error    = ValueError
+    template = ('{part} lists no condition its problem is built from (one owning nothing, '
+                'or some of its unknowns) -- list its requirements with it')
+
+
+class PartOwnsNothing(Violation):
+    part : str
+    error    = ValueError
+    template = ('{part} owns nothing, its link cut\'s copies included, so it has nothing to '
+                'decide -- list an unknown with it, or its nodes with the remainder')
+
+
+class PartReadsOutside(Violation):
+    part      : str
+    encloser  : str
+    places    : tuple
+    producers : str
+    error    = ValueError
+    template = ('in {part}, {encloser} holds {places!r}, which nothing in the part produces '
+                '({producers}), so no unknown of the part moves it -- list the producers '
+                'with the part, or the condition with the remainder')
+
+
+class PartOffCycle(Violation):
+    part     : str
+    encloser : str
+    unknowns : tuple
+    error    = ValueError
+    template = ('in {part}, nothing {encloser} holds depends on {unknowns!r}: no cycle -- '
+                'list the models computing what it holds from them')
+
+
 __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'NestedAlready', 'ClosuresCollide',
            'NothingToCombine', 'NodeTwice', 'NotAddable', 'NotOfKind', 'CarriesAttributes', 'FoldsDriven',
-           'OrderMismatch', 'CycleTooLarge', 'KeyRepeats', 'NoRule', 'SeveralRules']
+           'OrderMismatch', 'CycleTooLarge', 'KeyRepeats', 'NoRule', 'SeveralRules',
+           'NotInGraph', 'TopClaimed', 'ClaimedTwice', 'ListedAsWrongKind', 'PartNameTaken',
+           'PartNested', 'UnknownOwnedElsewhere', 'PartHasObjective', 'LocalInTop',
+           'RemainderNotEmpty', 'PartStatesNothing', 'PartOwnsNothing', 'PartReadsOutside',
+           'PartOffCycle']
