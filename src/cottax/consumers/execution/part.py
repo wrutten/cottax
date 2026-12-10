@@ -135,11 +135,16 @@ class Running(Part):
 
     def _at(self, graph: Graph) -> Callable[[Any], Any]:
         '''Where an unknown's datum sits in a structure: at what it copies, by this surface's
-        `copies` or as a problem's own copy (`Local`), else at the unknown itself.'''
+        `copies` or as a problem's own copy (`Local`), and so on back through a copy of a
+        copy; else at the unknown itself.'''
         copied = {self.copies(p): p for p in graph.variables
                   if answer(Minting, p, None) is not None}
-        own = {p: unminted(p) for p in graph.variables if isinstance(mint_of(p), Local)}
-        return lambda unknown: copied.get(unknown, own.get(unknown, unknown))
+        copied |= {p: unminted(p) for p in graph.variables if isinstance(mint_of(p), Local)}
+        def at(unknown):
+            while unknown in copied:
+                unknown = copied[unknown]
+            return unknown
+        return at
 
     def _slot[N: Label, V: Place](self, graph: Graph[N, V], table: tuple[Slot[V, N], ...], key: type, written: Any) -> V:
         '''The open slot of `table` a name written under `key` gives: an input itself, or the

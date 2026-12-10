@@ -303,3 +303,12 @@ def test_a_problems_own_copy_starts_where_what_it_copies_is_read():
         copy = flat.place(cx.Purpose(Local(owner))(v))
         assert sources[flat.place(cx.start(copy))] == (
             f"read_from[Start] at VarPath(['{v}']), for {copy!r}")
+
+
+def test_a_copy_of_a_problems_own_copy_starts_where_the_original_is_read():
+    '''ATC's closure copies the top's targets: `^copy.^local[opt].y1` starts at `y1`.'''
+    model = declared(terms=True) + atc() + flat.drive(cx.ScipyMinimize(), cx.Picard(), cx.Newton())
+    state = {'z1': 5.0, 'z2': 2.0, 'x1': 1.0, 'y1': 1.5, 'y2': 2.5}
+    sources = flat.assess(model, read_from={cx.Start: state}).sources
+    copy = flat.place(cx.copy(flat.place(cx.Purpose(Local(OPT))('y1'))))
+    assert sources[flat.place(cx.start(copy))] == f"read_from[Start] at VarPath(['y1']), for {copy!r}"
