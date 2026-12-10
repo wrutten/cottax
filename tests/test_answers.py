@@ -127,12 +127,17 @@ class Zero(Vanishes):
 
 
 def _spelled(word):
-    '''The one purpose defined so far spelled `^word`: the test's own reading of its spelling.'''
+    '''The one purpose defined so far spelled `^word`: the test's own reading of its spelling.
+    A purpose that takes a field (`Local(owner)`) spells more than `^word`, so it is skipped.'''
+    import dataclasses
     every, todo = [], [Mint]
     while todo:
         todo.extend(sub := todo.pop().__subclasses__())
         every.extend(sub)
-    found, = {m for m in every if not m.__abstractmethods__ and str(m()) == f'^{word}'}
+    bare = {m for m in every if not m.__abstractmethods__
+            and all(f.default is not dataclasses.MISSING or f.default_factory is not dataclasses.MISSING
+                    for f in dataclasses.fields(m) if f.init)}
+    found, = {m for m in bare if str(m()) == f'^{word}'}
     return found()
 
 
