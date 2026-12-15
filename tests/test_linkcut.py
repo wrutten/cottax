@@ -150,7 +150,8 @@ def test_atc_links_the_recipe_s_cuts(atc_parts):
 
 def test_alc_links_the_recipe_s_cuts(alc_parts):
     '''`alc`, `:335`-`:337`: each part's copy of every linking place it reads.'''
-    copies = {p: not_produced(alc_parts, members) for p, members in SPLIT_PARTS.items()}
+    others = {SUBPROBLEM_1: SPLIT_PARTS[SUBPROBLEM_2], SUBPROBLEM_2: SPLIT_PARTS[SUBPROBLEM_1]}
+    copies = {p: not_produced(alc_parts, members, others[p]) for p, members in SPLIT_PARTS.items()}
     assert as_sets(copies[SUBPROBLEM_1]) == {y2: {D1_NODE}}
     assert as_sets(copies[SUBPROBLEM_2]) == {y1: {D2_NODE}, z1: {D2_NODE}, z2: {D2_NODE, F2_NODE}}
     g = alc_parts
@@ -158,5 +159,5 @@ def test_alc_links_the_recipe_s_cuts(alc_parts):
         g = LINK(owner, group).apply(g)
     # with its link, part 2 reads the linking places only where it holds its copies to them
     link = LINK.bound_at(SUBPROBLEM_2, {})
-    left = not_produced(g, (*SPLIT_PARTS[SUBPROBLEM_2], link))
+    left = not_produced(g, (*SPLIT_PARTS[SUBPROBLEM_2], link), others[SUBPROBLEM_2])
     assert left.keys() == copies[SUBPROBLEM_2].keys() and set(left.values()) == {(link,)}

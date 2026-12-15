@@ -44,7 +44,9 @@ from .combine import Combine
 from .cut_rules import CutRule, GaussSeidel, GaussSeidelOrdered, ToCut
 from .interface import Closing, ConditionReading, Linking, Relaxing, Scalarising, Updating
 from .links import not_produced, reads_of, targets
-from .parts import Linked, Part, Parts, check_parts, built, members, moved_to_first, remainder
+from .parts import (
+    Linked, Part, Parts, check_parts, built, members, moved_to_first, others, remainder,
+)
 from .refusals import ChoiceMissing, ChoiceNotTaken, NoPart, PartCoupledInside
 
 type Pairs[V: Place] = tuple[tuple[V, V], ...]
@@ -261,7 +263,8 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
         if self.linked is None:
             return {}, {p.name: frozenset() for p in parts}
         if self.linked == 'reader':
-            groups = {p.name: not_produced(graph, members(graph, p)) for p in parts}
+            groups = {p.name: not_produced(graph, members(graph, p), others(graph, parts, p))
+                      for p in parts}
             return {o: g for o, g in groups.items() if g}, {p.name: frozenset() for p in parts}
         of = {p.name: targets(graph, members(graph, p)) for p in parts}
         kept = graph[self.top].owns_inside if self.top in graph else ()

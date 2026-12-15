@@ -181,14 +181,35 @@ def test_an_unknown_listed_by_two_parts_stays_with_the_top():
 
 
 def test_alc_on_the_objective_as_a_sum_is_refused():
-    '''R21: with `F` and `min f` left to the remainder, there is a master: refused, naming
-    both.'''
+    '''R21: with `min f` left to the remainder, there is a master: refused, naming the top.
+    `F` is not named: reading the parts and read by no part, it may run after them.'''
     g = declared().graph
     parts = moved_to_first(g, (Part(S1, (D1_NODE, F1_NODE, G1_FN), (x1,), (G1_NODE, BZ1, BZ2, BX1)),
                                Part(S2, (D2_NODE, F2_NODE, G2_FN), (), (G2_NODE,))), SYSTEM)
     found = check_parts(g, parts, SYSTEM, linked='reader', master=False)
     assert kinds(found) == ['RemainderNotEmpty']
-    assert found[0].left == (str(F_NODE), str(SYSTEM))
+    assert found[0].left == (str(SYSTEM),)
+
+
+def test_alc_refuses_a_model_on_a_cycle_no_part_holds():
+    '''R21: `D2`, on the disciplines' cycle, cannot run before or after the parts: listed by
+    no part, it is refused, on the parts as built.'''
+    g = terms().graph
+    parts = moved_to_first(g, (ALC_Z_UNCLAIMED[0], Part(S2, (F2_NODE, G2_FN), (), (G2_NODE, MIN_F2))),
+                           SYSTEM)
+    found = check_parts(g, parts, SYSTEM, linked='reader', master=False)
+    assert kinds(found) == ['RemainderNotEmpty'] and found[0].left == (str(D2_NODE),)
+
+
+def test_alc_refuses_an_unbuildable_partition_with_a_model_left_as_data():
+    '''R21's models are checked on the parts as built, so only once they can be: a part
+    stating nothing, beside a model no part lists, is refused for what the listing leaves,
+    not raised mid-check by building it.'''
+    g = declared().graph
+    parts = moved_to_first(g, (Part(S1, (D1_NODE, F1_NODE, G1_FN), (x1,), (G1_NODE, BZ1, BZ2, BX1)),
+                               Part(S2, (D2_NODE, F2_NODE, G2_FN), (), ())), SYSTEM)
+    found = check_parts(g, parts, SYSTEM, linked='reader', master=False)
+    assert kinds(found) == ['RemainderNotEmpty'] and found[0].left == (str(G2_NODE), str(SYSTEM))
 
 
 # ---------------------------------------------------------------- determined parts (R37, R38)

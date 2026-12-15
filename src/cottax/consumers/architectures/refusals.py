@@ -215,7 +215,8 @@ class RemainderNotEmpty(Violation):
     left : tuple
     error    = ValueError
     template = ('{left!r} claimed by no part, and the architecture has no master: the parts '
-                'claim every model and condition, and the remainder holds linking unknowns '
+                'claim every condition and every model on a cycle or between two parts, and the '
+                'remainder holds linking unknowns, and models that run before or after them, '
                 'alone -- list them with a part; an objective declared as a sum is declared '
                 'as terms, one beside each part')
 

@@ -11,8 +11,8 @@ targets(graph, members)            what the part produces and a node outside it 
                                    copies the top owns (CO, ATC)
 reads_of(graph, members, places)   which of `places` the part reads: the part's own copies
                                    of the remainder's unknowns (CO, ATC)
-not_produced(graph, members)       what the part reads and does not produce: its own copy of
-                                   every linking place it reads (ALC)
+not_produced(graph, members,       what the part reads that `among` (the other parts)
+             among)                produce: its own copy of every linking place it reads (ALC)
 ```
 '''
 
@@ -48,13 +48,16 @@ def reads_of[N: Label, V: Place](graph: Graph[N, V], members: Iterable[N],
     return {v: read for v in places if (read := _read_by(graph, v, inside, inside=True))}
 
 
-def not_produced[N: Label, V: Place](graph: Graph[N, V], members: Iterable[N]) -> ToCut[N, V]:
-    '''Each place a member reads that another node owns, with the members reading it, in
-    the order the graph first reads them: the part's own copy of each linking place it reads.
-    A free input, owned by no node, is no linking place.'''
-    inside, owner = frozenset(members), Dependencies.of(graph).owner
+def not_produced[N: Label, V: Place](graph: Graph[N, V], members: Iterable[N],
+                                     among: Iterable[N]) -> ToCut[N, V]:
+    '''Each place a member reads that a node of `among` -- the other parts' members -- owns,
+    with the members reading it, in the order the graph first reads them: the part's own
+    copy of each linking place it reads. A free input, owned by no node, is no linking place,
+    nor is the output of a model no part holds, run before the parts: it is read as it
+    stands.'''
+    inside, owner, linking = frozenset(members), Dependencies.of(graph).owner, frozenset(among)
     return {v: read for v in graph.readers if v in owner and owner[v] not in inside
-            if (read := _read_by(graph, v, inside, inside=True))}
+            and owner[v] in linking if (read := _read_by(graph, v, inside, inside=True))}
 
 
 __all__ = ['targets', 'reads_of', 'not_produced']

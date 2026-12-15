@@ -17,6 +17,9 @@ built(graph, parts, top)                   stage 1: the ops building every part,
 members(graph, part)                       the part's nodes in `graph`: what `links` groups by
 copies(graph, parts, top, linked)          on the built graph, what each part's link cut will
                                            copy for it ('local': CO, ATC; 'reader': ALC)
+others(graph, parts, part)                 the other parts' members: what a 'reader' part links to
+outside_part(graph, parts, top)            the models no part needs to hold (no master): off
+                                           every cycle, run before the parts or after them
 check_parts(graph, parts, top, ...)        every refusal of a partition, R38 last
 ```
 
@@ -29,8 +32,8 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import Any, Literal
 
 from ...core import (
-    AbstractConditionalNode, ConditionalNode, Delete, FunctionalNode, Graph, GraphOp, Insert,
-    Label, Place, SetOwnsInside, Violation, enclosers, in_turn, owns_inside,
+    AbstractConditionalNode, ConditionalNode, Delete, Dependencies, FunctionalNode, Graph,
+    GraphOp, Insert, Label, Place, SetOwnsInside, Violation, enclosers, in_turn, owns_inside,
 )
 from ...core.frozen import Frozen, converted
 from ...core.maths.executable import Constant, OutsideCycle, check_all_conditions_on_cycle
@@ -178,7 +181,35 @@ def copies[N: Label, V: Place](graph: Graph[N, V], parts: tuple[Part[N, V], ...]
     if linked == 'local':
         kept = owns_inside(graph[top]) if top in graph else ()
         return {p.name: tuple(reads_of(graph, members(graph, p), kept)) for p in parts}
-    return {p.name: tuple(not_produced(graph, members(graph, p))) for p in parts}
+    return {p.name: tuple(not_produced(graph, members(graph, p), others(graph, parts, p)))
+            for p in parts}
+
+
+def others[N: Label](graph: Graph[N, Any], parts: tuple[Part[N, Any], ...], part: Part[N, Any]
+                     ) -> tuple[N, ...]:
+    '''The members of every part but `part`: whose outputs a 'reader' part links to, and
+    nothing else -- what a model no part holds computes is read as it stands.'''
+    return tuple(n for p in parts if p.name != part.name for n in members(graph, p))
+
+
+def outside_part[N: Label, V: Place](graph: Graph[N, V], parts: tuple[Part[N, V], ...], top: N
+                                     ) -> tuple[N, ...]:
+    '''
+    No master (R21), on the graph stage 1 leaves: the remainder's models no part needs to
+    hold. A model may stay outside every part where it lies on no cycle and does not lie
+    between two parts' members -- depending on a part and read by one: then it runs before
+    every part (context: it reads no part) or after them (it reads parts, and none reads it
+    back), and what it computes for a part is read as it stands, linked by nothing.
+    '''
+    rest = remainder(graph, parts, top).models
+    if not rest:
+        return ()
+    after = in_turn(built(graph, parts, top), graph)[0]
+    deps = Dependencies.of(after)
+    on_cycle = {n for c in deps.cycles for n in c}
+    held = {n for p in parts for n in members(after, p)}
+    return tuple(m for m in rest if m not in on_cycle
+                 and not (held & set(deps.ancestors((m,))) and held & set(deps.descendants((m,)))))
 
 
 # ---------------------------------------------------------------- the checks
@@ -279,13 +310,20 @@ def check_nothing_local_in_top(graph: Graph, parts: tuple[Part, ...], top: Label
 
 
 def check_no_master(graph: Graph, parts: tuple[Part, ...], top: Label) -> Iterator[Violation]:
-    '''No master (R21): the parts claim every model and condition, and the top states
-    nothing: the remainder holds linking unknowns alone.'''
-    rest = remainder(graph, parts, top)
-    left = tuple(str(n) for n in (*rest.models, *rest.conditions))
+    '''No master (R21): the parts claim every condition, and the top states nothing. The
+    models, on the parts as built, are `check_models_held`'s.'''
+    left = tuple(str(n) for n in remainder(graph, parts, top).conditions)
     if graph[top].reads_inside:
         left += (str(top),)
     if left:
+        yield RemainderNotEmpty(left)
+
+
+def check_models_held(graph: Graph, parts: tuple[Part, ...], top: Label) -> Iterator[Violation]:
+    '''No master (R21), on the parts as stage 1 builds them: the parts hold every model but
+    those that run before or after them (`outside_part`).'''
+    free = set(outside_part(graph, parts, top))
+    if left := tuple(str(m) for m in remainder(graph, parts, top).models if m not in free):
         yield RemainderNotEmpty(left)
 
 
@@ -346,7 +384,8 @@ def check_parts[N: Label, V: Place](graph: Graph[N, V], parts: tuple[Part[N, V],
                                     ) -> tuple[Violation, ...]:
     '''
     Every refusal of `parts` over `graph` under `top`, the declared problem. The listing
-    first; R38 and R32 only where it holds, on the parts as stage 1 builds them.
+    first; where it holds, on the parts as stage 1 builds them, the models a no-master
+    preset leaves to no part (R21), then R38 and R32.
 
     linked    : what each part's link cut copies for it (`Linked`), owned for the check
     master    : False for a no-master preset (ALC, R21), handed `moved_to_first`'s parts
@@ -367,6 +406,7 @@ def check_parts[N: Label, V: Place](graph: Graph[N, V], parts: tuple[Part[N, V],
              *(check_nothing_local_in_top(graph, parts, top, relations) if relations else ()),
              *(() if master else check_no_master(graph, parts, top)))
     found += tuple(check_buildable(graph, parts)) if not found else ()
+    found += tuple(check_models_held(graph, parts, top)) if not (found or master) else ()
     return found or tuple(check_on_cycle(graph, parts, top, linked))
 
 
@@ -402,4 +442,4 @@ class Parts[N: Label, V: Place](Boxes[N, V]):
 
 
 __all__ = ['Part', 'Parts', 'Linked', 'own_unknowns', 'remainder', 'moved_to_first', 'folds',
-           'built', 'members', 'copies', 'check_parts']
+           'built', 'members', 'copies', 'others', 'outside_part', 'check_parts']

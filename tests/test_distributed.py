@@ -215,11 +215,56 @@ def test_a_preset_refuses_what_its_architecture_cannot_take():
 
 
 def test_alc_refuses_a_remainder_beyond_linking_unknowns():
-    '''R21: declared as a sum, `F` and the top minimising it are claimed by no part.'''
+    '''R21: declared as a sum, the top minimising `F`'s sum is claimed by no part. `F` itself,
+    reading the parts and read by none, could run after them.'''
     parts = (Part(SUB1, (D1_, F1_, G1_), (x1,), (REQ_G1, BX1, BZ1, BZ2)),
              Part(SUB2, (D2_, F2_, G2_), (), (REQ_G2,)))
     found = refusals(alc(parts=parts), declared().graph)
-    assert kinds(found) == ['RemainderNotEmpty'] and found[0].left == ("['F']", "['opt']")
+    assert kinds(found) == ['RemainderNotEmpty'] and found[0].left == ("['opt']",)
+
+
+def test_alc_runs_a_model_no_part_needs_after_the_parts():
+    '''R21: a model on no cycle and between no two parts -- `F`, the sum read by nothing --
+    stays outside every part, unnested, read as it stands.'''
+    import sellar_declared as s
+    bounds = {'bounds': {n: s.bound(n, *b) for n, b in s.BOUNDS.items()}}
+    model = flat.declare(s.D1, s.D2, s.F1, s.F2, s.F, s.G1, s.G2, {
+        'opt': flat.satisfy(design=tuple(s.BOUNDS)),
+        'min_f1': flat.optimise(design=(), minimise='f1'),
+        'min_f2': flat.optimise(design=(), minimise='f2'), **bounds})
+    built = model + alc()
+    g = built.graph
+    F_ = flat.node('F')
+    assert F_ in g and F_ not in g.within
+    assert tuple(Executable.check(g)) == ()
+    assert outline(built) == OUTLINES['ALC']
+
+
+def test_alc_runs_a_model_reading_no_part_before_the_parts():
+    '''R21: `C0`, reading a fixed input `p` and read by discipline 2, reads no part: it stays
+    outside every part, unnested, and `c` is read as it stands -- no part is given a copy of
+    it, and no φ or update reads it as a pair.'''
+    import sellar_declared as s
+
+    @flat.function('c')
+    def C0(p): return 2.0 * p
+
+    @flat.function('y2')
+    def D2c(z1, z2, y1, c): return abs(y1) ** 0.5 + z1 + z2 + c
+
+    bounds = {'bounds': {n: s.bound(n, *b) for n, b in s.BOUNDS.items()}}
+    model = flat.declare(C0, s.D1, D2c, s.F1, s.F2, s.G1, s.G2, {
+        'opt': flat.satisfy(design=tuple(s.BOUNDS)),
+        'min_f1': flat.optimise(design=(), minimise='f1'),
+        'min_f2': flat.optimise(design=(), minimise='f2'), **bounds})
+    D2C_ = flat.node('D2c')
+    parts = (ALC_PARTS[0], Part(SUB2, (D2C_, F2_, G2_), (), (REQ_G2, MIN_F2)))
+    built = model + alc(parts=parts)
+    g = built.graph
+    assert flat.node('C0') in g and flat.node('C0') not in g.within
+    assert g.readers[flat.place('c')] == (D2C_,)
+    assert tuple(Executable.check(g)) == ()
+    assert outline(built) == OUTLINES['ALC']
 
 
 def test_co_refuses_a_part_listing_an_objective():
