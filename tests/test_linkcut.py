@@ -12,7 +12,7 @@ with `^local[<owner>]` in place of `Copy`, `Copy1` and `Copy2`, on Sellar as the
 import pytest
 
 import cottax.assemblies.jax as cx                                     # noqa: E402
-from cottax.core import Dependencies, Local, violations                # noqa: E402
+from cottax.core import Dependencies, Local, SetOwnsInside, violations  # noqa: E402
 from cottax.core.plan import Cut, Delete                               # noqa: E402
 from cottax.consumers.architectures import Combine                     # noqa: E402
 from cottax.consumers.architectures.links import (                     # noqa: E402
@@ -27,6 +27,7 @@ from sellar_declared import (                                           # noqa: 
     BOUND_NODES, D1_NODE, D2_NODE, F1_NODE, F2_NODE, F_NODE, G1_NODE, G2_NODE,
     SUBPROBLEM_1, SUBPROBLEM_2, SYSTEM, sellar, x1, y1, y2, z1, z2,
 )
+from graphs import refusals                                              # noqa: E402
 from cottax.assemblies.jax import flat                                 # noqa: E402
 
 G1_FN, G2_FN = flat.node('G1'), flat.node('G2')
@@ -77,6 +78,28 @@ def test_a_stated_cut_refuses_as_a_closure_does_in_its_own_words():
     assert isinstance(twice, CutTwice) and 'cut twice in one statement' in twice.message
     with pytest.raises(ValueError, match='cut twice in one closure'):
         FixedPointCut((cut, cut), SYSTEM)
+
+
+def test_a_stated_cut_cuts_a_free_input_and_a_closure_does_not():
+    '''`z1` free once `opt` determines nothing. The stated cut ties its copy to it by its
+    condition, so the two may be determined by two problems after (the paper's ALC cuts the
+    shared variables before `Opt_1` determines them); a bare cut leaves two unknowns with
+    nothing tying them, and a closure has no loop to close: both refused.'''
+    free = built(Undetermine(SYSTEM))
+    assert z1 not in Dependencies.of(free).owner
+    copy, at = Local(SUBPROBLEM_2)(z1), Local(SUBPROBLEM_2)(SUBPROBLEM_2)
+    cut = Cut(z1, (D2_NODE,), Local(SUBPROBLEM_2))
+    g = StatedCut((cut,), at).apply(free)
+    assert copy in g[D2_NODE].reads and z1 not in g[D2_NODE].reads
+    assert g[at].condition.relations == (Relation(copy, z1, Eq),) and g[at].owns == ()
+    g = SetOwnsInside(G2_NODE, (copy,)).apply(Determine(SYSTEM, (z1, z2, x1)).apply(g))
+    owner = Dependencies.of(g).owner
+    assert owner[z1] == SYSTEM and owner[copy] == G2_NODE
+    kinds = lambda op, graph: [type(v).__name__ for v in refusals(op, graph)]  # noqa: E731
+    assert kinds(FixedPointCut((cut,), at), free) == ['NotProduced']
+    assert kinds(cut, free) == ['NotProduced']
+    assert kinds(StatedCut((cut,), at), StatedCut((cut,), at).apply(free)) == ['AlreadyCut',
+                                                                             'DoesNotRead']
 
 
 # ---------------------------------------------------------------- the linking

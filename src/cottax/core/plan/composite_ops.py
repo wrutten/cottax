@@ -48,12 +48,16 @@ def check_readers(op: 'Cut') -> Iterator[Violation]:
         yield NoReaders(op.var, op.copy)
 
 def check_cuts_a_produced_place(op: 'Cut', graph: Graph) -> Iterator[Violation]:
-    '''`var` is produced (a boundary input has nothing to close the cut against), and its
-    copy is not in use (a second cut would add readers to the first copy).'''
-    owners = Dependencies.of(graph).owner
-    if op.var not in owners:
+    '''`var` is produced: a bare cut of a boundary input leaves the copy and the input two
+    unknowns with nothing tying them, and a closure has no loop to close. A stated cut ties
+    them by its condition, so it does not ask this (`relational.StatedCut`).'''
+    if op.var not in Dependencies.of(graph).owner:
         yield NotProduced(op.var)
-    elif op.copy in owners or op.copy in graph.readers:
+
+
+def check_copy_unused(op: 'Cut', graph: Graph) -> Iterator[Violation]:
+    '''The copy is not in use: a second cut would add readers to the first copy.'''
+    if op.copy in Dependencies.of(graph).owner or op.copy in graph.readers:
         yield AlreadyCut(op.var, op.copy)
 
 def check_readers_read_var(op: 'Cut', graph: Graph) -> Iterator[Violation]:
@@ -73,7 +77,7 @@ class Cut[N: Label, V: Place](Composite[N, V]):
     copy_of : PlaceToPlace[V]
     needs        = Valid            # its checks read who produces `var`
     checks       = (check_readers,)
-    checks_graph = (check_cuts_a_produced_place, check_readers_read_var)
+    checks_graph = (check_cuts_a_produced_place, check_copy_unused, check_readers_read_var)
 
     @property
     def copy(self) -> V:

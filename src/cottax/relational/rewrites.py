@@ -11,9 +11,10 @@ from typing import ClassVar
 
 from ..core import (
     Composite, ConditionalNode, Cut, FunctionalNode, GraphOp, Insert, Label, Graph, Place,
-    Replace, SetOwnsInside, Violation,
+    Replace, SetOwnsInside, Valid, Violation,
 )
 from ..core.conditional.ops import chooses_unknowns
+from ..core.plan.composite_ops import check_copy_unused, check_readers_read_var
 from ..core.frozen import OrderedMap, as_ordered_map, converted
 from .relational_condition import Eq, Min, Objective, Relation, RelationalCondition
 
@@ -107,8 +108,12 @@ class _Cuts[N: Label, V: Place](Composite[N, V]):
     def definition(self) -> ConditionalNode[V]:
         '''The condition node stating the cuts.'''
 
+    @abstractmethod
+    def opened(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        '''The ops moving each cut's readers onto its copy.'''
+
     def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
-        return (*self.cuts, Insert({self.at: self.definition}))
+        return (*self.opened(graph), Insert({self.at: self.definition}))
 
     def __repr__(self) -> str:
         cut = ', '.join(f'{v}->{m}' for v, m in zip(self.vars, self.copies))
@@ -123,10 +128,22 @@ class FixedPointCut[N: Label, V: Place](_Cuts[N, V]):
 
     spelled, made = 'fixed_point_cut', 'closure'
 
+    def opened(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        '''The cuts as they are: each of a produced place, as a closure closes a loop.'''
+        return self.cuts
+
     @property
     def definition(self) -> ConditionalNode[V]:
         return ConditionalNode(RelationalCondition(relations=self.relations, objectives=(),
                                                    owns_inside=self.copies, reads_outside=()))
+
+
+def check_stated_cuts(op: 'StatedCut', graph: Graph) -> Iterator[Violation]:
+    '''Each cut's copy is not in use, and its readers read what it cuts; what it cuts may
+    be a free input (`Cut` alone refuses one).'''
+    for c in op.cuts:
+        yield from check_copy_unused(c, graph)
+        yield from check_readers_read_var(c, graph)
 
 
 class StatedCut[N: Label, V: Place](_Cuts[N, V]):
@@ -134,10 +151,23 @@ class StatedCut[N: Label, V: Place](_Cuts[N, V]):
     Several cuts, stated: the readers given read a copy of each place, and a condition at
     `at` states `copy = place` per cut, determining nothing -- the paper's `Cut`. What the
     copies belong to is said after (`SetOwnsInside`); the condition is held there or relaxed
-    (`Relax`). A distributed preset's links (CO, ATC, ALC).
+    (`Relax`). A distributed preset's links (CO, ATC, ALC). What it cuts may be a free
+    input, determined later or never: the condition ties the copy to it either way, where a
+    bare `Cut` or a `FixedPointCut` of one is refused (`NotProduced`).
     '''
 
     spelled, made = 'stated_cut', 'statement'
+    needs = Valid                     # its checks read who produces each copy
+    checks_graph = (check_stated_cuts,)
+
+    def opened(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        '''Each reader relabelled onto the copies of every cut it is a reader of, at once,
+        the places produced or not: the condition ties each copy to its place either way.'''
+        onto: dict = {}
+        for c in self.cuts:
+            for r in c.readers:
+                onto.setdefault(r, {})[c.var] = c.copy
+        return (Replace({r: graph[r].relabel(renaming) for r, renaming in onto.items()}),)
 
     @property
     def definition(self) -> ConditionalNode[V]:
