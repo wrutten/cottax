@@ -273,17 +273,16 @@ def test_combining_both_ends_folds_the_nesting_away(nested):
 
 
 def test_a_fold_at_the_outer_name_keeps_the_nesting(nested):
-    # What the binding buys, and the only difference between the two spellings of a fold:
-    # a requirement folded into `.opt` lands on `Replace`, so the pair `.opt` is the outer
-    # end of survives. The same join bound at a name of its own deletes `.opt` and strands
-    # the pair -- `Unnest` first, or fold in place.
+    # Either spelling of a fold keeps the pair: a requirement folded into `.opt` lands on
+    # `Replace`, so the pair `.opt` is the outer end of survives; the same join bound at a
+    # name of its own deletes `.opt` and carries the pair to the fold.
     g    = (Plan(nested) + Insert({n('req'): ConditionalNode(requirement(v('f')))})).graph
     kept = (Plan(g) + Combine(n('opt'), (n('opt'), n('req')), RelationalCondition)).graph
 
     assert dict(kept.within) == {n('mda'): n('opt')}
     assert list(kept.nodes) == [x for x in g.nodes if x != n('req')]
-    with pytest.raises(ValueError, match='lose one end'):
-        Plan(g) + Combine(PROBLEM(n('both')), (n('opt'), n('req')), RelationalCondition)
+    both = (Plan(g) + Combine(PROBLEM(n('both')), (n('opt'), n('req')), RelationalCondition)).graph
+    assert dict(both.within) == {n('mda'): PROBLEM(n('both'))}
 
 
 def test_driving_and_nesting_are_independent_decisions(nested):

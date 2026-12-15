@@ -129,6 +129,27 @@ def test_a_fold_is_generic_in_the_place_and_in_the_kind():
         Combine(a, (a, t), States).apply(g)
 
 
+def test_a_fold_carries_the_nesting_of_what_it_folds_away():
+    '''A node folded away hands its nesting to the fold: what was nested in it is nested in
+    `at`, and what it was nested in holds `at`. A second parent for `at` is `Nest`'s refusal,
+    and folding a node into its own outer (or inner) is refused as losing that nesting.'''
+    a, b, s, p, q, t = map(Word, ('a', 'b', 's', 'p', 'q', 't'))
+    defs = {a: states(['y'], ['x']), b: states(['z'], ['w']), s: states(['u'], ['v']),
+            p: states(['m'], ['n']), q: states(['k'], ['l'])}
+    assert dict(Combine(a, (a, b), States).apply(G(defs, {s: b})).within) == {s: a}
+    assert dict(Combine(t, (a, b), States).apply(G(defs, {s: b})).within) == {s: t}
+    assert dict(Combine(a, (a, b), States).apply(G(defs, {b: p})).within) == {a: p}
+    assert dict(Combine(t, (a, b), States).apply(G(defs, {a: p, b: p})).within) == {t: p}
+    assert dict(Combine(a, (a, b), States).apply(G(defs, {a: p, b: p, s: b})).within) == {a: p, s: a}
+    with pytest.raises(ValueError, match='nesting it somewhere else'):
+        Combine(a, (a, b), States).apply(G(defs, {a: p, b: q}))
+    with pytest.raises(ValueError, match='nesting it somewhere else'):
+        Combine(t, (a, b), States).apply(G(defs, {a: p, b: q}))
+    assert [type(v) for v in refusals(Combine(a, (a, b), States), G(defs, {b: a}))] == [Stranded]
+    assert [type(v) for v in refusals(Combine(a, (a, b), States), G(defs, {a: b}))] == [Stranded]
+    assert dict(Combine(t, (a, b, s), States).apply(G(defs, {s: b})).within) == {}  # both ends go
+
+
 def test_a_fold_is_asked_of_its_result_and_never_of_a_step_toward_it():
     """`P -> h -> Q -> k -> R -> f -> P`, `Q` nested in `P`. Removing `R` alone would take
     `Q` off `P`'s cycle; folding `R` into `P` keeps it on, and the result is the graph
@@ -176,5 +197,6 @@ def test_every_refusal_of_a_fold_has_wording():
     assert kinds(refusals(Combine(a, (a, b), States), g)) == [NotOfKind]
     assert kinds(refusals(Combine(b, (a, t), States), g)) == [NameTaken]
     cyc = G({a: states(['y'], ['x']), b: toy(['x'], ['y']), c: states(['x'], ['z'])}, {a: c})
-    assert kinds(refusals(Combine(t, (a, b), States), cyc)) == [NotOfKind, Stranded]
+    assert kinds(refusals(Combine(t, (a, b), States), cyc)) == [NotOfKind]   # `a in c` carried
+    assert kinds(refusals(Combine(c, (c, a), States), cyc)) == [Stranded]    # `a` folded into its own outer
     assert kinds(refusals(Combine(t, (c, a), States), cyc)) == [ReadsOwn]   # the join's own refusal

@@ -11,9 +11,9 @@ from ...core import (
     Composite, ConditionalNode, Delete, GraphOp, Insert, Label, Graph, Place, Replace, Violation,
     drivers_in,
 )
+from ...core.plan.primitive_ops import Nest, Stranded, Unnest
 from ...core.frozen import answer_for_class
 from ...core.maths.graph import NameTaken
-from ...core.plan.primitive_ops import stranded
 from .interface import ModelReading
 from .refusals import (
     CarriesAttributes, FoldsDriven, NodeTwice, NotAddable, NotOfKind, NothingToCombine,
@@ -70,8 +70,12 @@ def check_lands_on_its_own(op: 'Combine', graph: Graph) -> Iterator[Violation]:
 
 def check_fold_keeps_nesting_whole[N: Label](op: 'Combine', g: Graph[N, Place]
                                             ) -> Iterator[Violation]:
-    '''No nesting pair loses one end to the nodes folded away (all but the one at `at`).'''
-    yield from stranded(g, set(op.nodes) - {op.at})
+    '''No folded node is nested in `at` or holds `at` nested: the fold would answer a problem
+    inside its own iteration. A pair with one end outside the fold is carried to `at`
+    instead, and a pair between two nodes folded away goes with them.'''
+    if broken := [(i, o) for i, o in g.within.items()
+                  if i in op.nodes and o in op.nodes and op.at in (i, o)]:
+        yield Stranded(tuple(i for i, _ in broken), tuple(o for _, o in broken))
 
 
 class Combine[N: Label, V: Place](Composite[N, V]):
@@ -102,11 +106,20 @@ class Combine[N: Label, V: Place](Composite[N, V]):
 
     def _ops(self, graph: Graph[N, V]) -> tuple[GraphOp[N, V], ...]:
         '''The folded nodes but `at` deleted, their pairs with both ends among them gone too;
-        then the fold, read off `graph` before, replaced at `at`, or inserted where `at` is new.'''
+        then the fold, read off `graph` before, replaced at `at`, or inserted where `at` is new.
+        A nesting a node folded away has with a node outside the fold moves to `at`: what was
+        nested in it is nested in `at`, and what it was nested in holds `at`. Where that gives
+        `at` a second parent, `Nest` refuses (`AlreadyNested`).'''
         fold = self.definition(graph)
         placed = (Replace({self.at: fold}) if self.at in graph
                   else Insert({self.at: fold}))
-        return (Delete(tuple(n for n in self.nodes if n != self.at)), placed)
+        gone = tuple(n for n in self.nodes if n != self.at)
+        children = tuple(i for i, o in graph.within.items() if o in gone and i not in self.nodes)
+        nested = tuple(n for n in gone if n in graph.within and graph.within[n] not in self.nodes)
+        parents = tuple(dict.fromkeys(graph.within[n] for n in nested
+                                      if graph.within.get(self.at) != graph.within[n]))
+        return (*(Unnest(i) for i in (*children, *nested)), Delete(gone), placed,
+                *(Nest(i, self.at) for i in children), *(Nest(self.at, p) for p in parents))
 
     def __repr__(self) -> str:
         return f'combine({self.at} <- {", ".join(str(n) for n in self.nodes)})'
