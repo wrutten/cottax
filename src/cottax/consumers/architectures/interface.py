@@ -154,7 +154,7 @@ class Updating[N: Label, V: Place](Frozen, Choice):
     Handed in as:
 
     a distributed preset's `update`, e.g. `cx.flat.alc(parts, relaxing=..., update=
-    MultiplierUpdating(multiplier_update, V, at))`.
+    MultiplierUpdating(multiplier_update, (V,), at))`.
     '''
 
     @abstractmethod

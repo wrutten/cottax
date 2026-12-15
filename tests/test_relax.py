@@ -168,7 +168,7 @@ def test_an_outer_loop_owns_what_was_fixed_and_holds_it_at_its_update():
     '''ALC's method of multipliers: `w` was read as fixed by `sub`'s φ; the loop owns it,
     holds `w = w⁺`, the update reading the pair, and nests `sub`.'''
     relaxed = (Plan(linked()) + Relax(N('sub'), ((YC, Y),), N('phi'), PHI, (W,), (N('sub'),))).graph
-    op = MultiplierUpdating(squared_norm, W, N('loop'))(N('sub'), ((YC, Y),))
+    op = MultiplierUpdating(squared_norm, (W,), N('loop'))(N('sub'), ((YC, Y),))
     g = (Plan(relaxed) + op).graph
     assert isinstance(op, OuterLoop) and op.update_at == Updated()(N('loop'))
     assert g[N('loop')].owns == (W,) and g.within[N('sub')] == N('loop')
@@ -178,6 +178,21 @@ def test_an_outer_loop_owns_what_was_fixed_and_holds_it_at_its_update():
     assert [type(v) for v in violations(OuterLoop, N('sub'), N('loop'), (W,), (), (), N('u'))] \
         == [NotOnePerUnknown]
     assert repr(op) == 'outer_loop(.w around .sub @ .loop, updated @ ^updated.loop)'
+
+
+def test_an_outer_loop_updates_every_unknown_it_is_handed_one_node_for_all():
+    '''Tosserams et al.'s outer loop: the multipliers `m`, the weights `w` and the last
+    inconsistencies `q` the weight update compares against, all three the loop's, updated
+    by one node reading them after its parameters and before the pairs.'''
+    M, Q = V('m'), V('q')
+    relaxed = (Plan(linked()) + Relax(N('sub'), ((YC, Y),), N('phi'), PHI, (W, M), (N('sub'),))).graph
+    op = MultiplierUpdating(squared_norm, (M, W, Q), N('loop'), (T,))(N('sub'), ((YC, Y),))
+    g = (Plan(relaxed) + op).graph
+    assert g[N('loop')].owns == (M, W, Q) and g.within[N('sub')] == N('loop')
+    assert g[N('loop')].condition.relations == tuple(
+        Relation(u, Updated()(u), Eq) for u in (M, W, Q))
+    assert g[op.update_at].reads == (T, M, W, Q, YC, Y)
+    assert g[op.update_at].owns == (Updated()(M), Updated()(W), Updated()(Q))
 
 
 def test_the_relational_reading_answers_a_relational_condition_and_nothing_else():

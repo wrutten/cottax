@@ -62,7 +62,7 @@ def multiplier_update(w, v, *pairs): return v
 CHOSEN = dict(closing=flat.closing, linking=LocalLinking(), reading=RelationalReading(),
               names=flat.derived)
 FOLD = WeightedScalarising(weighted_sum)
-UPDATE = MultiplierUpdating(multiplier_update, V, flat.node('multipliers'), (W,))
+UPDATE = MultiplierUpdating(multiplier_update, (V,), flat.node('multipliers'), (W,))
 
 
 def co(version=2, parts=CO_PARTS, **kw):

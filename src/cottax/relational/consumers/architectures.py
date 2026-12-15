@@ -8,7 +8,7 @@ reading, `RelationalReading`, what a preset reads of a relational condition.'''
 
 from ...core import Cut, FunctionalNode, Label, Local, Place, PlaceToPlace, Violation, Dependencies
 from ...consumers.architectures.interface_types import ToCut
-from ...core.frozen import answers, choice
+from ...core.frozen import answers, choice, converted
 from ...core.realisation import Implementation
 from ...consumers.architectures.interface import (
     Closing, ConditionReading, Linking, ModelReading, Relaxing, Scalarising, Updating,
@@ -110,19 +110,22 @@ class Penalising[N: Label, V: Place](Relaxing[N, V]):
 
 @choice(Updating)
 class MultiplierUpdating[N: Label, V: Place](Updating[N, V]):
-    '''The update handed in as a body, `update(*parameters, multipliers, *pairs)`, giving the
-    multipliers' next estimate: the multipliers, a place φ reads as fixed until now, become
-    the unknown of a fixed point at `at` holding `v = ^updated.v`, the update bound at
-    `^updated.<at>`. Built by `OuterLoop`.'''
+    '''The update handed in as a body, `update(*parameters, *unknowns, *pairs)`, returning each
+    unknown's next estimate in order (one unknown: the whole return value). The unknowns,
+    places φ reads as fixed until now, become the unknowns of a fixed point at `at` holding
+    `u = ^updated.u` for each, the update bound at `^updated.<at>`; `parameters` it reads and
+    leaves fixed. ALC's multipliers, and whatever else the update carries: Tosserams et al.'s
+    (2008) penalty weights (Eq. 25) and the last inconsistencies their update compares
+    against. Built by `OuterLoop`.'''
 
-    update      : object
-    multipliers : V
-    at          : N
-    parameters  : tuple[V, ...] = ()
+    update     : object
+    unknowns   : tuple[V, ...] = converted(tuple)
+    at         : N
+    parameters : tuple[V, ...] = converted(tuple, default=())
 
     def __call__(self, inner: N, pairs: tuple[tuple[V, V], ...]) -> OuterLoop[N, V]:
-        return OuterLoop(inner, self.at, (self.multipliers,), (Updated()(self.multipliers),),
-                         (*self.parameters, self.multipliers, *(v for p in pairs for v in p)),
+        return OuterLoop(inner, self.at, self.unknowns, tuple(map(Updated(), self.unknowns)),
+                         (*self.parameters, *self.unknowns, *(v for p in pairs for v in p)),
                          Updated()(self.at), {Implementation: self.update})
 
     def __repr__(self) -> str:
