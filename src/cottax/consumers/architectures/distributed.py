@@ -10,13 +10,15 @@ leaves, and applied as a `Composite` of its own.
 3. relaxing    every link condition combined into one consistency `C`; `C` duplicated once per
                problem the preset relaxes it into, each copy stating the pairs that problem
                prices, relaxed in place and combined into it; `C` then held where the
-               preset holds it, or dropped; and what the preset holds of the penalties held
+               preset holds it, dropped, or kept for stage 5; and what the preset holds
+               of the penalties held
    inside      each part whose own models couple placed inside its problem by the monolithic
                architecture it is listed with (`Part.inside`, R16): one that nests nothing,
                so the parts stay boxes (SAND)
 4. structure   the problems placed among each other over the parts as boxes: nested in the top
                (an MDF), or in a fixed point over what they read of each other (an MDA)
-5. outer loop  what the problems inside hold fixed, iterated around them (ALC's multipliers)
+5. outer       `C`, kept as it stands, the outer problem: determined by the relaxing's
+               parameters, the inner loop nested in it (ALC's)
 6. fold        each problem the preset built with several objectives, scalarised
 
 With no parts the problem is monolithic, placed by `inside` alone (R13). A part whose own
@@ -40,8 +42,8 @@ from dataclasses import field
 from typing import ClassVar
 
 from ...core import (
-    Composite, Delete, Dependencies, FunctionalNode, Graph, GraphOp, Label, Local, Nesting, Place,
-    SetOwnsInside, Violation, in_turn, owns_inside,
+    Composite, Delete, Dependencies, FunctionalNode, Graph, GraphOp, Label, Local, Nest, Nesting,
+    Place, SetOwnsInside, Violation, in_turn, owns_inside,
 )
 from ...core.frozen import converted
 from ..surface.interface import DerivedNames
@@ -55,7 +57,9 @@ from .links import not_produced, reads_of, targets
 from .parts import (
     Linked, Part, Parts, check_parts, built, members, moved_to_first, others, remainder,
 )
-from .refusals import ChoiceMissing, ChoiceNotTaken, NoPart, PartCoupledInside, PartNestsInside
+from .refusals import (
+    ChoiceMissing, ChoiceNotTaken, NoParameters, NoPart, PartCoupledInside, PartNestsInside,
+)
 
 type Pairs[V: Place] = tuple[tuple[V, V], ...]
 
@@ -184,13 +188,14 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
     def relaxations(self, own: dict[N, Pairs[V]], targets_of: dict[N, Pairs[V]]
                     ) -> tuple[tuple[N, Pairs[V]], ...]:
         '''Each relaxing, in order: into which problem, the pairs of `C` it prices. `own` is
-        each owner's link pairs `(copy, place)`; `targets_of` the top's, per part whose output
-        it targets.'''
+        each owner's link pairs `(copy, place)`; `targets_of`, per part, the pairs copying
+        what it produces: the top's targets of it (CO, ATC), the other parts' copies (ALC).'''
 
     @abstractmethod
     def held_at(self, consistency: N) -> N | None:
         '''Where `C`, every pair held exactly, goes once relaxed: combined into that problem
-        (CO1's top), kept as it stands where it is `consistency` itself, or dropped (`None`).'''
+        (CO1's top), dropped (`None`), or kept as it stands where it is `consistency` itself:
+        then the outer problem (stage 5).'''
 
     @abstractmethod
     def holding(self, own: dict[N, Pairs[V]], targets_of: dict[N, Pairs[V]],
@@ -236,8 +241,8 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
         own = {o: self._pairs(g, self.linking.bound_at(o, group)) for o, group in groups.items()}
         run('owning', tuple(SetOwnsInside(o, (*owns_inside(g[o]), *(c for c, _ in own[o])))
                             for o in groups))
-        targets_of = {p.name: tuple(pair for pair in own.get(self.top, ()) if pair[1] in by_part[p.name])
-                      for p in parts}
+        targets_of = {p.name: tuple(pair for pairs in own.values() for pair in pairs
+                                    if pair[1] in by_part[p.name]) for p in parts}
         own.pop(self.top, None)
 
         links = tuple(self.linking.bound_at(o, group) for o, group in groups.items())
@@ -258,7 +263,9 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
             fold = Combine(into, (into, copy), combines_as(after[into]))
             g = fold.apply(after)
             ops += (duplicate, relax, fold)
-        if links and (at := self.held_at(c)) != c:
+        at = self.held_at(c) if links else None
+        outer = bool(links) and at == c
+        if links and not outer:
             fate = (Delete((c,)) if at is None else Combine(at, (at, c), combines_as(g[at])))
             g = fate.apply(g)
             ops.append(fate)
@@ -275,6 +282,9 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
             placed += (Part(self.top, made.get(self.top, ()), (), ()),)      # the top's own nodes
         run('structure', self.placing(g, placed))
 
+        if outer:
+            (inner,) = Nesting.of(g).outermost
+            run('outer', (SetOwnsInside(c, self.relaxing.parameters), Nest(inner, c)))
         if self.update is not None:
             (inner,) = Nesting.of(g).outermost
             run('outer loop', (self.update(inner, tuple(pair for pairs in own.values()
@@ -288,13 +298,14 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
     def links(self, graph: Graph[N, V], parts: tuple[Part[N, V], ...]
               ) -> tuple[dict[N, ToCut[N, V]], dict[N, frozenset[V]]]:
         '''Off the graph stage 1 leaves: each owner's group, the top's first, and per part
-        the places the top targets of it.'''
+        the places of it another owner copies.'''
         if self.linked is None:
             return {}, {p.name: frozenset() for p in parts}
         if self.linked == 'reader':
             groups = {p.name: not_produced(graph, members(graph, p), others(graph, parts, p))
                       for p in parts}
-            return {o: g for o, g in groups.items() if g}, {p.name: frozenset() for p in parts}
+            return ({o: g for o, g in groups.items() if g},
+                    {p.name: frozenset(targets(graph, members(graph, p))) for p in parts})
         of = {p.name: targets(graph, members(graph, p)) for p in parts}
         kept = graph[self.top].owns_inside if self.top in graph else ()
         groups = {self.top: {v: r for group in of.values() for v, r in group.items()},
@@ -449,24 +460,36 @@ class ATC[N: Label, V: Place](Distributed[N, V]):
         return self.parts
 
 
+def check_parameters(op: 'ALC') -> Iterator[Violation]:
+    '''ALC's outer problem determines the relaxing's parameters: it has some.'''
+    if op.parts and op.relaxing is not None and not op.relaxing.parameters:
+        yield NoParameters(op.preset)
+
+
 class ALC[N: Label, V: Place](Distributed[N, V]):
     '''
     Augmented Lagrangian coordination, distributed (Tosserams et al. 2008), the objective as
     terms. No master (R21): the parts claim everything, the remainder's unknowns go to the
-    first part. Each part owns its own copy of every linking place it reads; each minimises
-    its terms and φ over every pair. The inner loop solves the parts in turn, one fixed point
-    over what the first reads of the others; the outer loop, the update handed in, iterates
-    what φ holds fixed around it (the multipliers).
+    first part. Each part owns its own copy of every linking place it reads, and minimises
+    its terms and φ over the pairs touching it alone (Eq. 20): its own copies, and the
+    others' copies of what it produces, in the order `C` holds them -- the k-th of a
+    parameter per pair is `C`'s k-th pair's. The inner loop solves the parts in turn, one
+    fixed point over what the first reads of the others. `C`, every
+    pair held exactly, is kept as the outer problem, determining the relaxing's parameters
+    (the multipliers, the weights) around the inner loop: its driver the method of
+    multipliers (Eqs. 24-25).
     '''
 
-    linked, master, relaxes, iterates, preset = 'reader', False, True, True, 'alc'
+    linked, master, relaxes, preset = 'reader', False, True, 'alc'
+    checks = (check_parameters,)
 
     def relaxations(self, own, targets_of):
         every = tuple(pair for pairs in own.values() for pair in pairs)
-        return tuple((d, every) for d in targets_of)
+        return tuple((d, pairs) for d in targets_of
+                     if (pairs := tuple(p for p in every if p in own.get(d, ()) or p in targets_of[d])))
 
     def held_at(self, consistency):
-        return None
+        return consistency
 
     def holding(self, own, targets_of, discrepancies):
         return ()

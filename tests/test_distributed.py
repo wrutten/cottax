@@ -81,8 +81,7 @@ def atc(parts=SPLIT, **kw):
 
 
 def alc(parts=ALC_PARTS, **kw):
-    return ALC(parts, OPT, **CHOSEN, relaxing=Penalising(phi, (W, V)), update=UPDATE,
-               scalarising=FOLD, **kw)
+    return ALC(parts, OPT, **CHOSEN, relaxing=Penalising(phi, (W, V)), scalarising=FOLD, **kw)
 
 
 BUILT = {
@@ -149,8 +148,11 @@ OUTLINES = {
                             ('Eq ^copy.^local[subproblem_2].y1 | ^local[subproblem_2].y1',
                              'Eq ^copy.^local[subproblem_2].z1 | ^local[subproblem_2].z1',
                              'Eq ^copy.^local[subproblem_2].z2 | ^local[subproblem_2].z2',
-                             'Eq ^copy.y2 | y2'), 0, 'multipliers'),
-            'multipliers': (('v',), ('Eq ^updated.v | v',), 0, None)},
+                             'Eq ^copy.y2 | y2'), 0, '^local[opt].opt'),
+            '^local[opt].opt': (('v', 'w'), ('Eq ^local[subproblem_1].y2 | y2',
+                                             'Eq ^local[subproblem_2].y1 | y1',
+                                             'Eq ^local[subproblem_2].z1 | z1',
+                                             'Eq ^local[subproblem_2].z2 | z2'), 0, None)},
 }
 
 
@@ -189,7 +191,7 @@ def test_the_stages_come_in_the_recipes_order():
     assert names(co(), declared()) == [*linked, 'holding', 'structure']
     assert names(aso(), declared(restated=True)) == ['parts', 'structure']
     assert names(atc(), declared(terms=True)) == [*linked, 'structure', 'fold']
-    assert names(alc(), declared(terms=True)) == [*linked, 'structure', 'outer loop', 'fold']
+    assert names(alc(), declared(terms=True)) == [*linked, 'structure', 'outer', 'fold']
 
 
 # ---------------------------------------------------------------- monolithic: no parts
@@ -213,6 +215,21 @@ def test_a_preset_refuses_what_its_architecture_cannot_take():
     assert kinds(violations(CO, CO_PARTS, OPT, **CHOSEN)) == ['ChoiceMissing']
     assert kinds(violations(CO, CO_PARTS, OPT, **CHOSEN, relaxing=Penalising(phi),
                             update=UPDATE)) == ['ChoiceNotTaken']
+
+
+def test_alc_s_parts_price_the_pairs_touching_them_alone():
+    '''Eq. 20: φ_j over part j's own copies and the other's copies of what it produces, in
+    the order the consistency holds them -- for Sellar, all four, in one order for both.'''
+    g = BUILT['ALC']().graph
+    one, two = Local(SUB1), Local(SUB2)
+    assert g[Discrepancy()(SUB2)].reads == (W, V, one(y2), y2, two(z1), z1, two(z2), z2,
+                                             two(y1), y1)
+
+
+def test_alc_refuses_a_relaxing_holding_nothing_fixed():
+    '''The outer problem determines the relaxing's parameters: there are some.'''
+    assert kinds(violations(ALC, ALC_PARTS, OPT, **CHOSEN, relaxing=Penalising(phi))) == [
+        'NoParameters']
 
 
 def test_alc_refuses_a_remainder_beyond_linking_unknowns():
@@ -325,8 +342,7 @@ def test_the_surface_writes_each_preset_with_its_own_closing_linking_and_reading
     assert flat.co((one, two), 'opt', relaxing=Penalising(phi)) == co()
     assert flat.aso(ASO_PARTS, 'opt', GaussSeidelOrdered((D2_, F2_, SUB1))) == aso()
     assert flat.atc(SPLIT, 'opt', relaxing=Penalising(phi, (W,)), scalarising=FOLD) == atc()
-    assert flat.alc(ALC_PARTS, 'opt', relaxing=Penalising(phi, (W, V)), update=UPDATE,
-                    scalarising=FOLD) == alc()
+    assert flat.alc(ALC_PARTS, 'opt', relaxing=Penalising(phi, (W, V)), scalarising=FOLD) == alc()
     assert repr(co()) == "co(parts(['subproblem_1'], ['subproblem_2']), ['opt'], penalising('phi'), co2)"
 
 

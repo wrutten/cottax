@@ -40,7 +40,7 @@ from typing import Any
 
 from ...core import AbstractConditionalNode, Condition, GraphOp, Label, Graph, Place, Violation
 from .cut_rules import ToCut
-from ...core.frozen import Answer, Choice, Frozen
+from ...core.frozen import AbstractVar, Answer, Choice, Frozen
 
 # ============================================================================ registered
 
@@ -139,6 +139,10 @@ class Relaxing[N: Label, V: Place](Frozen, Choice):
 
     a distributed preset's `relaxing`, e.g. `cx.flat.co(parts, relaxing=Penalising(phi))`.
     '''
+
+    parameters : AbstractVar[tuple[V, ...]]
+    '''The places the penalty reads and holds fixed (a weight, the multipliers): what an
+    outer problem determines around the problems minimising it (ALC's).'''
 
     @abstractmethod
     def __call__(self, node: N, into: N, place: V) -> GraphOp[N, V]:

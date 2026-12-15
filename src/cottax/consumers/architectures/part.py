@@ -9,7 +9,7 @@ from ...core.frozen import AbstractVar
 from ..surface.interface import Part
 from .architectures import IDF, MDA, MDF, SAND
 from .distributed import ALC, ASO, ATC, CO
-from .interface import Closing, ConditionReading, Linking, Relaxing, Scalarising, Updating
+from .interface import Closing, ConditionReading, Linking, Relaxing, Scalarising
 from .parts import Part as Listed
 
 
@@ -76,10 +76,9 @@ class Architecting(Part):
                    rule=rule)
 
     def alc(self, parts: tuple[Listed, ...], top: Label, *, relaxing: Relaxing,
-            update: Updating | None = None, scalarising: Scalarising | None = None,
-            rule: CutRule | None = None) -> ALC:
+            scalarising: Scalarising | None = None, rule: CutRule | None = None) -> ALC:
         '''Augmented Lagrangian coordination, no master: what `top` owns goes to the first
-        part, the parts minimise φ by `relaxing`, solved in turn, `update` iterating what φ
-        holds fixed around them.'''
-        return ALC(parts, top, **self._chosen(), relaxing=relaxing, update=update,
-                   scalarising=scalarising, rule=rule)
+        part, the parts minimise φ by `relaxing`, solved in turn, inside the outer problem
+        holding every link exactly and determining what φ holds fixed.'''
+        return ALC(parts, top, **self._chosen(), relaxing=relaxing, scalarising=scalarising,
+                   rule=rule)

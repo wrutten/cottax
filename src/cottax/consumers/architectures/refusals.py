@@ -274,6 +274,14 @@ class ChoiceNotTaken(Violation):
                 'write the loop by hand around the preset')
 
 
+class NoParameters(Violation):
+    preset : str
+    error    = TypeError
+    template = ('{preset}\'s outer problem determines what its relaxing\'s penalty holds fixed, '
+                'and the relaxing holds nothing fixed -- hand it the multipliers and weights: '
+                '`Penalising(phi, (w, v))`')
+
+
 class NoPart(Violation):
     preset : str
     count  : int
@@ -307,4 +315,4 @@ __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'Neste
            'NotInGraph', 'TopClaimed', 'ClaimedTwice', 'ListedAsWrongKind', 'PartNameTaken',
            'PartNested', 'UnknownOwnedElsewhere', 'PartHasObjective', 'LocalInTop',
            'RemainderNotEmpty', 'PartNestsInside', 'PartStatesNothing', 'PartOwnsNothing', 'PartReadsOutside',
-           'PartOffCycle', 'ChoiceMissing', 'ChoiceNotTaken', 'NoPart', 'PartCoupledInside']
+           'PartOffCycle', 'ChoiceMissing', 'ChoiceNotTaken', 'NoParameters', 'NoPart', 'PartCoupledInside']
