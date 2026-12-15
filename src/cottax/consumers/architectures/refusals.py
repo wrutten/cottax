@@ -286,9 +286,19 @@ class PartCoupledInside(Violation):
     part  : str
     cycle : tuple
     error    = ValueError
-    template = ('{part}\'s own models couple ({cycle!r}): placing a part inside nests, which a '
-                'preset cannot yet place among the parts (plan R36) -- close that cycle '
-                'before, or list the coupled models in separate parts')
+    template = ('{part}\'s own models couple ({cycle!r}), and the part is given nothing to '
+                'place them inside its problem (plan R16) -- give it an architecture that nests '
+                'nothing (`inside=SAND`), close that cycle before, or list the coupled models '
+                'in separate parts')
+
+
+class PartNestsInside(Violation):
+    part   : str
+    nested : tuple
+    error    = ValueError
+    template = ('{part}\'s `inside` architecture nests ({nested!r}) inside it, which a preset '
+                'cannot yet place among the parts (plan R36) -- give it one that nests nothing '
+                '(SAND)')
 
 
 __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'NestedAlready', 'ClosuresCollide',
@@ -296,5 +306,5 @@ __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'Neste
            'OrderMismatch', 'CycleTooLarge', 'KeyRepeats', 'NoRule', 'SeveralRules',
            'NotInGraph', 'TopClaimed', 'ClaimedTwice', 'ListedAsWrongKind', 'PartNameTaken',
            'PartNested', 'UnknownOwnedElsewhere', 'PartHasObjective', 'LocalInTop',
-           'RemainderNotEmpty', 'PartStatesNothing', 'PartOwnsNothing', 'PartReadsOutside',
+           'RemainderNotEmpty', 'PartNestsInside', 'PartStatesNothing', 'PartOwnsNothing', 'PartReadsOutside',
            'PartOffCycle', 'ChoiceMissing', 'ChoiceNotTaken', 'NoPart', 'PartCoupledInside']

@@ -8,14 +8,19 @@ leaves, and applied as a `Composite` of its own.
                produce, each part's own copies of what it reads (`links`)
 3. relaxing    each link condition combined into its owner, then relaxed into the problems the
                preset names, and what the preset holds of it held
+   inside      each part whose own models couple placed inside its problem by the monolithic
+               architecture it is listed with (`Part.inside`, R16): one that nests nothing,
+               so the parts stay boxes (SAND)
 4. structure   the problems placed among each other over the parts as boxes: nested in the top
                (an MDF), or in a fixed point over what they read of each other (an MDA)
 5. outer loop  what the problems inside hold fixed, iterated around them (ALC's multipliers)
 6. fold        each problem the preset built with several objectives, scalarised
 
 With no parts the problem is monolithic, placed by `inside` alone (R13). A part whose own
-models couple needs a placing inside it (R16), which nests, so it waits for scoping
-`check_nothing_nested` (R36): refused for now.
+models couple needs a placing inside it (R16): its `inside`, applied to the part's own
+subgraph, its cuts' copies named after the part (`Closing.within`). One that nests (MDF, IDF)
+waits for scoping `check_nothing_nested` (R36), and is refused; without `inside` such a part
+is refused.
 
 ```
 Distributed   the stages, and what a preset says: what it links, whether it has a master, which
@@ -47,7 +52,7 @@ from .links import not_produced, reads_of, targets
 from .parts import (
     Linked, Part, Parts, check_parts, built, members, moved_to_first, others, remainder,
 )
-from .refusals import ChoiceMissing, ChoiceNotTaken, NoPart, PartCoupledInside
+from .refusals import ChoiceMissing, ChoiceNotTaken, NoPart, PartCoupledInside, PartNestsInside
 
 type Pairs[V: Place] = tuple[tuple[V, V], ...]
 
@@ -101,7 +106,7 @@ def check_choices(op: 'Distributed') -> Iterator[Violation]:
 
 def check_partition(op: 'Distributed', graph: Graph) -> Iterator[Violation]:
     '''The parts as the preset reads them (`listed`), refused as `check_parts` refuses; then
-    no part whose own models couple (R36).'''
+    no part whose own models couple, but one listed with its `inside` (R16, R36).'''
     if not op.parts:
         return
     parts = op.listed(graph)
@@ -113,6 +118,8 @@ def check_partition(op: 'Distributed', graph: Graph) -> Iterator[Violation]:
         yield from found
         return
     for p in parts:
+        if p.inside is not None:
+            continue
         models = graph.subgraph(m for m in p.models if isinstance(graph[m], FunctionalNode))
         if cycles := Dependencies.of(models).cycles:
             yield PartCoupledInside(str(p.name), tuple(str(n) for n in cycles[0]))
@@ -146,7 +153,7 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
     inside      : Callable[..., Monolithic[N, V]] = field(default=MDF, kw_only=True)
     '''The monolithic architecture placing a problem with no parts (R13, R16).'''
     inside_rule : CutRule[N, V] = field(default=GaussSeidel(), kw_only=True)
-    '''Its rule.'''
+    '''The rule of `inside`, and of each part's own `inside` (R16).'''
     update      : Updating[N, V] | None = field(default=None, kw_only=True)
     '''The outer loop's update, with its body; `None` leaves what it would update fixed.'''
     scalarising : Scalarising[N, V] | None = field(default=None, kw_only=True)
@@ -240,6 +247,9 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
         run('holding', tuple(self.relaxing.held(into, pairs) for into, pairs
                              in self.holding(own, targets_of, discrepancies)))
 
+        run('inside', tuple(op for p in parts if p.inside is not None
+                            for op in self.inside_of(g, p, made)))
+
         placed = tuple(Part(p.name, (*p.models, *made.get(p.name, ())), p.unknowns, p.conditions)
                        for p in parts)
         if self.top in g:
@@ -271,6 +281,23 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
         groups = {self.top: {v: r for group in of.values() for v, r in group.items()},
                   **{p.name: reads_of(graph, members(graph, p), kept) for p in parts}}
         return {o: g for o, g in groups.items() if g}, {p: frozenset(g) for p, g in of.items()}
+
+    def inside_of(self, graph: Graph[N, V], part: Part[N, V], made: dict[N, tuple[N, ...]]
+                  ) -> tuple[GraphOp[N, V], ...]:
+        '''`part`'s `inside` architecture over its own subgraph -- its problem, its models, its
+        implicit models and what the relaxing built for it -- with the problem as its top and
+        its cuts' copies named after it, its ops to apply to the whole graph; none where
+        nothing of the part but its problem lies on a cycle. Refused where it nests (R36).'''
+        own = {*members(graph, part), *made.get(part.name, ())}
+        sub = graph.subgraph(n for n in graph.nodes if n in own)
+        rest = sub.subgraph(n for n in sub.nodes if n != part.name)
+        if not Dependencies.of(rest).cycles:
+            return ()
+        r = part.inside(self.inside_rule, self.closing.within(part.name), part.name).resolution(sub)
+        if r.graph.within:
+            raise PartNestsInside(str(part.name),
+                                  tuple((str(i), str(o)) for i, o in r.graph.within.items())).raised
+        return (*r.absorbed, *r.outside, *r.closures, *r.combining)
 
     def _pairs(self, graph: Graph[N, V], link: N) -> Pairs[V]:
         '''A link condition's pairs, `(copy, place)`, in the order it holds them.'''

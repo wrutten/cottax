@@ -5,7 +5,8 @@ lists. The top is what no part claims (R12). Parts are unnested; their condition
 unknowns already (R37).
 
 ```
-Part(name, models, unknowns, conditions)   one part, as listed; `name` the node its problem is built at
+Part(name, models, unknowns, conditions,   one part, as listed; `name` the node its problem is built at,
+     inside)                               `inside` what places its own coupled models (R16)
 Parts(parts)                               the Boxes folding each part with its listed models
 own_unknowns(part, parts)                  what the part takes: an unknown listed by two parts is
                                            a linking variable and stays with the top (R24)
@@ -37,7 +38,9 @@ from ...core import (
 )
 from ...core.frozen import Frozen, converted
 from ...core.maths.executable import Constant, OutsideCycle, check_all_conditions_on_cycle
-from .architectures import Boxes, body_of_problem, combines_as, first_member, not_implicit
+from .architectures import (
+    Boxes, Monolithic, body_of_problem, combines_as, first_member, not_implicit,
+)
 from .combine import Combine
 from .links import not_produced, reads_of
 from .refusals import (
@@ -64,6 +67,10 @@ class Part[N: Label, V: Place](Frozen):
     conditions : tuple[N, ...] = converted(tuple, default=())
     '''The condition nodes it holds: its problem is combined from them (`folds`), but for
     an implicit model, kept as its own problem.'''
+    inside     : Callable[..., Monolithic[N, V]] | None = None
+    '''The monolithic architecture placing its own models inside its problem where they
+    couple (R16), by the preset's `inside_rule`: one nesting nothing (SAND) until scoping
+    (R36). `None` refuses a part whose own models couple. Tested under ALC alone.'''
 
     def __repr__(self) -> str:
         return f'part({self.name})'
@@ -103,7 +110,7 @@ def moved_to_first[N: Label, V: Place](graph: Graph[N, V], parts: tuple[Part[N, 
         return parts
     first, rest = parts[0], remainder(graph, parts, top).unknowns
     return (Part(first.name, first.models, tuple(dict.fromkeys((*first.unknowns, *rest))),
-                 first.conditions), *parts[1:])
+                 first.conditions, first.inside), *parts[1:])
 
 
 def folds[N: Label, V: Place](graph: Graph[N, V], part: Part[N, V], unknowns: Iterable[V]

@@ -1,6 +1,8 @@
 '''`Architecting`: the architectures as a surface's methods, closed by the closing it holds;
 the distributed ones linked by its linking and reading their conditions by its reading.'''
 
+from collections.abc import Callable
+
 from ...core import Label, Place
 from .cut_rules import CutRule, GaussSeidel
 from ...core.frozen import AbstractVar
@@ -43,10 +45,11 @@ class Architecting(Part):
     '''What a distributed architecture reads of a condition: the language's answer.'''
 
     def part(self, name: Label, models: tuple[Label, ...], unknowns: tuple[Place, ...] = (),
-             conditions: tuple[Label, ...] = ()) -> Listed:
+             conditions: tuple[Label, ...] = (), *, inside: Callable | None = None) -> Listed:
         '''One part of a distributed architecture, as the user lists it (R11): the problem at
-        `name` over `models`, owning `unknowns`, built from `conditions`.'''
-        return Listed(name, models, unknowns, conditions)
+        `name` over `models`, owning `unknowns`, built from `conditions`; `inside` (SAND)
+        placing its models inside it where they couple (R16).'''
+        return Listed(name, models, unknowns, conditions, inside)
 
     def _chosen(self) -> dict:
         return dict(closing=self.closing, linking=self.linking, reading=self.condition_reading,

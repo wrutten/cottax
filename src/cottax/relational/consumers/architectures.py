@@ -6,7 +6,7 @@ its updating, `MultiplierUpdating`, an update body handed in and built by `Outer
 scalarising, `WeightedScalarising`, a fold body handed in and built by `Scalarise`; and its
 reading, `RelationalReading`, what a preset reads of a relational condition.'''
 
-from ...core import Cut, FunctionalNode, Label, Local, Place, PlaceToPlace, Violation, Dependencies
+from ...core import Copy, Cut, FunctionalNode, Label, Local, Place, PlaceToPlace, Violation, Dependencies
 from ...consumers.architectures.interface_types import ToCut
 from ...core.frozen import answers, choice, converted
 from ...core.realisation import Implementation
@@ -64,6 +64,11 @@ class FixedPointClosing[N: Label, V: Place](Closing[N, V]):
 
     def bound_at(self, cycle: tuple[N, ...], group: ToCut[N, V]) -> N:
         return self.at(cycle, group)
+
+    def within(self, problem: N) -> 'FixedPointClosing[N, V]':
+        if not isinstance(self.copies, Copy):
+            return self
+        return FixedPointClosing(Copy(problem), self.at)
 
     def __repr__(self) -> str:
         return f'closing({self.copies!r}, {self.at!r})'

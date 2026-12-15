@@ -386,6 +386,9 @@ class ClosedByGap(Closing):
     def bound_at(self, cycle, group):
         return minted(purposes.Closure(), cycle[0])
 
+    def within(self, problem):
+        return self
+
 
 def test_the_toy_is_placed_by_an_architecture_closing_its_own_way():
     '''Two toy models coupled through their states: an MDA asks each what it is, cuts once,

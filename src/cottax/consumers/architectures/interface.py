@@ -99,6 +99,12 @@ class Closing[N: Label, V: Place](Frozen, Choice):
     def bound_at(self, cycle: tuple[N, ...], group: ToCut[N, V]) -> N:
         '''Where that op binds the problem closing `group`.'''
 
+    @abstractmethod
+    def within(self, problem: N) -> 'Closing[N, V]':
+        '''The closing for cuts made inside `problem` alone, its copies named after it, so a
+        cut of the same place outside it takes another name; itself, where it names nothing
+        per problem (a second cut of one place is then refused).'''
+
 
 class Linking[N: Label, V: Place](Frozen, Choice):
     '''

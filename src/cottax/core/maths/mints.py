@@ -40,9 +40,10 @@ class Mint(Frozen):
 
     def spelled_with(self, spell: Callable[[Any], str]) -> str:
         '''`^<its class>`, then each field it holds in brackets, written by `spell`: `^copy`,
-        `^local[opt]`. A drawing hands its plain spelling, so a label held is shown as the
-        picture names it.'''
-        held = ''.join(f'[{spell(getattr(self, f.name))}]' for f in dataclasses.fields(self))
+        `^local[opt]`; a field left `None` is not written. A drawing hands its plain spelling,
+        so a label held is shown as the picture names it.'''
+        held = ''.join(f'[{spell(v)}]' for f in dataclasses.fields(self)
+                       if (v := getattr(self, f.name)) is not None)
         return f'^{type(self).__name__.lower()}{held}'
 
     def __repr__(self) -> str:
@@ -87,7 +88,11 @@ def unminted[P](name: P) -> P:
 # ---------------------------------------------------------------- the purposes core's ops are handed names for
 
 class Copy(Mint):
-    '''A cut's copy of a variable: `^copy.y`.'''
+    '''A cut's copy of a variable: `^copy.y`; made by cuts inside one problem, named after
+    it, `^copy[<problem>].y`, so another cut of `y` elsewhere does not take the same name.'''
+
+    within : Label | None = None
+    '''The problem the cut is made inside; `None` for a cut of the whole graph.'''
 
 
 class Closure(Mint):

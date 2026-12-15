@@ -19,8 +19,8 @@ import pytest
 
 import cottax.assemblies.jax as cx
 from cottax.assemblies.jax import flat
-from cottax.core import AbstractConditionalNode, ConditionalNode, Executable, Local, violations
-from cottax.consumers.architectures import Part
+from cottax.core import AbstractConditionalNode, ConditionalNode, Copy, Executable, Local, violations
+from cottax.consumers.architectures import MDF, SAND, Part
 from cottax.consumers.architectures.cut_rules import GaussSeidel, GaussSeidelOrdered, Jacobi
 from cottax.consumers.architectures.distributed import ALC, ASO, ATC, CO
 from cottax.consumers.visualization.lookup import spell_plain
@@ -52,6 +52,9 @@ SPLIT = (Part(SUB1, (D1_, F1_, G1_), (x1,), (REQ_G1, BX1, MIN_F1)),
 ALC_PARTS = (Part(SUB1, (D1_, F1_, G1_), (x1,), (REQ_G1, BX1, BZ1, BZ2, MIN_F1)),
              Part(SUB2, (D2_, F2_, G2_), (), (REQ_G2, MIN_F2)))
 '''`alc`: as ATC's, `z`'s bounds with part 1, which takes `z` (R21).'''
+COUPLED_MODELS = (D1_, D2_, F1_, G1_, G2_)
+COUPLED_CONDITIONS = (REQ_G1, REQ_G2, BX1, BZ1, BZ2, MIN_F1)
+'''One part over both disciplines, coupled (R16), with `z`'s bounds.'''
 
 
 def phi(*args): return 0.0
@@ -234,7 +237,6 @@ def test_alc_runs_a_model_no_part_needs_after_the_parts():
         'min_f2': flat.optimise(design=(), minimise='f2'), **bounds})
     built = model + alc()
     g = built.graph
-    F_ = flat.node('F')
     assert F_ in g and F_ not in g.within
     assert tuple(Executable.check(g)) == ()
     assert outline(built) == OUTLINES['ALC']
@@ -265,6 +267,39 @@ def test_alc_runs_a_model_reading_no_part_before_the_parts():
     assert g.readers[flat.place('c')] == (D2C_,)
     assert tuple(Executable.check(g)) == ()
     assert outline(built) == OUTLINES['ALC']
+
+
+def test_alc_places_a_part_whose_own_models_couple_by_the_architecture_it_is_listed_with():
+    '''R16: discipline 1 and 2's models in one part, coupled; SAND inside the part cuts
+    their cycle, the copy named after the part, and its consistency is the part's own,
+    nothing nested in the part.'''
+    parts = (Part(SUB1, COUPLED_MODELS, (x1,), COUPLED_CONDITIONS), Part(SUB2, (F2_,), (), (MIN_F2,)))
+    assert kinds(refusals(alc(parts=parts), declared(terms=True).graph)) == ['PartCoupledInside']
+    parts = (Part(SUB1, COUPLED_MODELS, (x1,), COUPLED_CONDITIONS, SAND), parts[1])
+    g = (declared(terms=True) + alc(parts=parts)).graph
+    copy = Copy(SUB1)(y2)
+    assert any(r.op is cx.Eq and copy in r.terms for r in g[SUB1].condition.relations)
+    assert SUB1 not in g.within.values()
+    assert tuple(Executable.check(g)) == ()
+
+
+def test_alc_places_a_coupled_part_after_one_reading_its_cycle():
+    '''R16: the coupled part second, so the loop between the parts also cuts `y2`, which part
+    2's φ reads before part 1 produces it: the copy SAND makes inside the part is named after
+    the part, the loop's is not, and the two do not collide.'''
+    parts = (Part(SUB2, (F2_,), (), (MIN_F2, BZ1, BZ2)),
+             Part(SUB1, COUPLED_MODELS, (x1,), (REQ_G1, REQ_G2, BX1, MIN_F1), SAND))
+    g = (declared(terms=True) + alc(parts=parts)).graph
+    assert {Copy(SUB1)(y2), Copy()(y2)} <= set(g.variables)
+    assert tuple(Executable.check(g)) == ()
+
+
+def test_alc_refuses_a_part_placed_by_an_architecture_that_nests():
+    '''R36: MDF inside a part nests its MDA in the part, which the preset cannot yet place
+    among the parts: refused, naming the part.'''
+    parts = (Part(SUB1, COUPLED_MODELS, (x1,), COUPLED_CONDITIONS, MDF), Part(SUB2, (F2_,), (), (MIN_F2,)))
+    found = refusals(alc(parts=parts), declared(terms=True).graph)
+    assert kinds(found) == ['PartNestsInside'] and found[0].part == str(SUB1)
 
 
 def test_co_refuses_a_part_listing_an_objective():
