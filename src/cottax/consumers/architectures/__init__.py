@@ -15,7 +15,7 @@ cut_rules                        (which couplings a cut opens, per functional cy
  \/
 interface                        (ModelReading, what a problem is to an architecture, four
  ||                               questions; chosen: Closing, how a group of cuts is closed;
- ||                               Linking, Relaxing, Updating, Scalarising, ConditionReading,
+ ||                               Linking, Relaxing, Scalarising, ConditionReading,
  ||                               what a distributed preset is handed)
  ||-------> closing              (closed, every group closed at a name of its own;
  ||          ||                   CloseFunctionalCycles, the op recording a rule)

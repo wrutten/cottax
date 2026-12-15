@@ -1,10 +1,9 @@
 '''
 `Relax` (`relational/rewrites.py`): a constraint minimised instead of held, a penalty φ over
 its equalities built in the graph; `Duplicate`, a condition copied, owning nothing, to relax
-one consistency in several problems; `Hold`, relations held besides; `OuterLoop`, what was fixed
-iterated around a problem; and the choices that build them and `Scalarise` for a preset,
-`Penalising`, `MultiplierUpdating`, `WeightedScalarising`, and the `RelationalReading` a
-preset asks (`relational/consumers/architectures.py`).
+one consistency in several problems; `Hold`, relations held besides; and the choices that
+build them and `Scalarise` for a preset, `Penalising`, `WeightedScalarising`, and the
+`RelationalReading` a preset asks (`relational/consumers/architectures.py`).
 '''
 
 import jax.numpy as jnp
@@ -23,14 +22,13 @@ from cottax.relational import (
     Duplicate, Eq, Le, Min, Objective, Relation, RelationalCondition, Relax,
 )
 from cottax.relational.contracts import ConstrainedMinimisation
-from cottax.relational.mints import Discrepancy, Updated, Weighted, Weights
+from cottax.relational.mints import Discrepancy, Weighted, Weights
 from cottax.relational.consumers.architectures import (
-    MultiplierUpdating, Penalising, RelationalReading, WeightedScalarising,
+    Penalising, RelationalReading, WeightedScalarising,
 )
 from cottax.relational.rewrites import (
     Hold, HoldsDriven, NotAPair, NotEqualitiesAlone, NothingDuplicated, NothingHeld,
-    NothingRelaxed, NotOnePerUnknown, NotRelationalProblem, OuterLoop, PairNotStated,
-    RelaxesDriven, Scalarise,
+    NothingRelaxed, NotRelationalProblem, PairNotStated, RelaxesDriven, Scalarise,
 )
 from graphs import graph_of, refusals
 
@@ -43,7 +41,7 @@ def N(*keys) -> NodePath:
     return NodePath(tuple(GetAttrKey(k) for k in keys))
 
 
-X, Y, YC, Z, ZC, F, T, W, PHI = (V(s) for s in 'x y yc z zc f t w phi'.split())
+X, Y, YC, Z, ZC, F, W, PHI = (V(s) for s in 'x y yc z zc f w phi'.split())
 
 
 def call(reads, owns):
@@ -221,37 +219,6 @@ def test_hold_refuses_nothing_held_a_lone_zero_a_function_and_a_driver():
     assert kinds(Hold(N('sub'), ((YC, Y),)), driven) == [HoldsDriven]
     for v in (*violations(Hold, N('top'), ()), *refusals(Hold(N('sub'), ((YC, Y),)), driven)):
         v.message
-
-
-def test_an_outer_loop_owns_what_was_fixed_and_holds_it_at_its_update():
-    '''ALC's method of multipliers: `w` was read as fixed by `sub`'s φ; the loop owns it,
-    holds `w = w⁺`, the update reading the pair, and nests `sub`.'''
-    relaxed = relaxed_into_sub((W,))
-    op = MultiplierUpdating(squared_norm, (W,), N('loop'))(N('sub'), ((YC, Y),))
-    g = (Plan(relaxed) + op).graph
-    assert isinstance(op, OuterLoop) and op.update_at == Updated()(N('loop'))
-    assert g[N('loop')].owns == (W,) and g.within[N('sub')] == N('loop')
-    assert g[N('loop')].condition.relations == (Relation(W, Updated()(W), Eq),)
-    assert g[op.update_at].reads == (W, YC, Y) and g[op.update_at].owns == (Updated()(W),)
-    assert implementation_of(g[op.update_at]) is squared_norm
-    assert [type(v) for v in violations(OuterLoop, N('sub'), N('loop'), (W,), (), (), N('u'))] \
-        == [NotOnePerUnknown]
-    assert repr(op) == 'outer_loop(.w around .sub @ .loop, updated @ ^updated.loop)'
-
-
-def test_an_outer_loop_updates_every_unknown_it_is_handed_one_node_for_all():
-    '''Tosserams et al.'s outer loop: the multipliers `m`, the weights `w` and the last
-    inconsistencies `q` the weight update compares against, all three the loop's, updated
-    by one node reading them after its parameters and before the pairs.'''
-    M, Q = V('m'), V('q')
-    relaxed = relaxed_into_sub((W, M))
-    op = MultiplierUpdating(squared_norm, (M, W, Q), N('loop'), (T,))(N('sub'), ((YC, Y),))
-    g = (Plan(relaxed) + op).graph
-    assert g[N('loop')].owns == (M, W, Q) and g.within[N('sub')] == N('loop')
-    assert g[N('loop')].condition.relations == tuple(
-        Relation(u, Updated()(u), Eq) for u in (M, W, Q))
-    assert g[op.update_at].reads == (T, M, W, Q, YC, Y)
-    assert g[op.update_at].owns == (Updated()(M), Updated()(W), Updated()(Q))
 
 
 def test_the_relational_reading_answers_a_relational_condition_and_nothing_else():

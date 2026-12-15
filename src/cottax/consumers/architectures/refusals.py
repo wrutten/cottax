@@ -266,14 +266,6 @@ class ChoiceMissing(Violation):
                 'its body: `{choice}=Penalising(phi)`')
 
 
-class ChoiceNotTaken(Violation):
-    preset : str
-    choice : str
-    error    = TypeError
-    template = ('{preset} has no outer loop, so it takes no {choice} -- leave it out, or '
-                'write the loop by hand around the preset')
-
-
 class NoParameters(Violation):
     preset : str
     error    = TypeError
@@ -315,4 +307,4 @@ __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'Neste
            'NotInGraph', 'TopClaimed', 'ClaimedTwice', 'ListedAsWrongKind', 'PartNameTaken',
            'PartNested', 'UnknownOwnedElsewhere', 'PartHasObjective', 'LocalInTop',
            'RemainderNotEmpty', 'PartNestsInside', 'PartStatesNothing', 'PartOwnsNothing', 'PartReadsOutside',
-           'PartOffCycle', 'ChoiceMissing', 'ChoiceNotTaken', 'NoParameters', 'NoPart', 'PartCoupledInside']
+           'PartOffCycle', 'ChoiceMissing', 'NoParameters', 'NoPart', 'PartCoupledInside']

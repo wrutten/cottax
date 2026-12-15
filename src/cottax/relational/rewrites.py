@@ -2,8 +2,7 @@
 its unknowns; `FixedPointCut`, cuts closed by a problem on their copies, and `StatedCut`, cuts
 stated by a condition determining nothing; `Duplicate`, a condition copied, determining
 nothing; `Relax`, a constraint minimised instead of held, and `Hold`, relations a problem
-holds besides; `Scalarise`, a problem's objectives folded into one; and `OuterLoop`, places
-held fixed made the unknowns of a fixed point around a problem.'''
+holds besides; and `Scalarise`, a problem's objectives folded into one.'''
 
 import dataclasses
 from abc import abstractmethod
@@ -11,7 +10,7 @@ from collections.abc import Iterator, Sequence
 from typing import ClassVar
 
 from ..core import (
-    Composite, ConditionalNode, Cut, FunctionalNode, GraphOp, Insert, Label, Graph, Nest, Place,
+    Composite, ConditionalNode, Cut, FunctionalNode, GraphOp, Insert, Label, Graph, Place,
     Replace, SetOwnsInside, Violation,
 )
 from ..core.conditional.ops import chooses_unknowns
@@ -378,49 +377,6 @@ class Scalarise[N: Label, V: Place](Composite[N, V]):
         return f'scalarise({self.problem} -> min {self.weighted} @ {self.at})'
 
 
-# ---------------------------------------------------------------- an outer loop
-
-def check_loop(op: 'OuterLoop') -> Iterator[Violation]:
-    '''Something is updated, one update per unknown.'''
-    if not op.unknowns or len(op.unknowns) != len(op.updated):
-        yield NotOnePerUnknown(op.unknowns, op.updated)
-
-
-class OuterLoop[N: Label, V: Place](Composite[N, V]):
-    '''
-    Places the problems inside read as fixed, made the unknowns of a fixed point around them:
-    a node at `update_at` reads `reads` and owns `updated`, one per unknown; a condition at
-    `at` owns `unknowns` and holds `u = u⁺` for each; `inner` is nested in it, so every
-    iteration solves `inner` at the unknowns and updates them from its answer. ALC's method
-    of multipliers, the update a body handed in.
-    '''
-
-    inner     : N
-    at        : N
-    '''Where the fixed point binds.'''
-    unknowns  : tuple[V, ...]
-    updated   : tuple[V, ...]
-    reads     : tuple[V, ...]
-    '''What the update reads, in order: its parameters, the unknowns, what it is computed from.'''
-    update_at : N
-    '''Where the update binds.'''
-    attributes : OrderedMap = converted(as_ordered_map, default={})
-    '''What the update's node carries, its implementation among them, handed in by a consumer.'''
-
-    checks = (check_loop,)
-
-    def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
-        update = FunctionalNode(self.reads, self.updated, attributes=self.attributes)
-        loop = ConditionalNode(RelationalCondition(
-            relations=tuple(Relation(u, n, Eq) for u, n in zip(self.unknowns, self.updated)),
-            objectives=(), owns_inside=self.unknowns, reads_outside=()))
-        return (Insert({self.update_at: update}), Insert({self.at: loop}), Nest(self.inner, self.at))
-
-    def __repr__(self) -> str:
-        return (f'outer_loop({", ".join(map(str, self.unknowns))} around {self.inner} @ {self.at}, '
-                f'updated @ {self.update_at})')
-
-
 # ----------------------------------------------------------------- violation finals
 
 class NotRelationalProblem(Violation):
@@ -459,13 +415,6 @@ class HoldsDriven(Violation):
     error    = ValueError
     template = ('{problem!r} is driven: a relation added to it would change what its driver '
                 'answers -- hold it before the problem is assigned')
-
-class NotOnePerUnknown(Violation):
-    unknowns : tuple
-    updated  : tuple
-    error    = ValueError
-    template = ('outer_loop: unknowns {unknowns!r} and updates {updated!r} -- one update per '
-                'unknown, and at least one')
 
 class RelaxesDriven(Violation):
     problem : Label

@@ -5,9 +5,8 @@ Interface for the architectures.
 2. How a group of cuts is closed: `Closing`, chosen
 3. How a problem is linked to places it does not own: `Linking`, chosen
 4. How relations are relaxed into an objective: `Relaxing`, chosen
-5. How what a problem holds fixed is updated around it: `Updating`, chosen
-6. How a problem's objectives become one: `Scalarising`, chosen
-7. What a distributed preset reads of a condition: `ConditionReading`, chosen
+5. How a problem's objectives become one: `Scalarising`, chosen
+6. What a distributed preset reads of a condition: `ConditionReading`, chosen
 
 ```
 ModelReading  not_implicit(graph, problem)      why it is not an implicit model: refusals, none if it is
@@ -16,12 +15,14 @@ ModelReading  not_implicit(graph, problem)      why it is not an implicit model:
               join(condition, other)            the one condition stating both: what `Combine` folds by
 Closing       __call__(cycle, group)            the op closing a group of cuts on a cycle
               bound_at(cycle, group)            the node name of the problem that op binds
+              within(problem)                   the closing as it names copies inside `problem`
 Linking       __call__(owner, group)            the op giving `owner` a copy of each place in a group
               bound_at(owner, group)            the node name of the condition holding the copies
-Relaxing      __call__(into, place, pairs,      the op minimising a penalty over the pairs in
-                       sources)                 `into`, their relations taken off `sources`
+Relaxing      parameters                        the places the penalty holds fixed
+              __call__(node, into, place)       the op having `node` minimise a penalty over its
+                                                equalities in place, named after `into`
+              duplicated(node, copies, pairs)   the op copying `node`, each copy stating `pairs`
               held(into, pairs)                 the op having `into` hold `a = b` (or `a = 0`) besides
-Updating      __call__(inner, pairs)            the op iterating what `inner` holds fixed around it
 Scalarising   __call__(problem, place)          the op folding the problem's objectives into one
 ConditionReading objectives(condition)          the places a condition minimises
               relations(condition)              each relation, with the places it reads
@@ -133,7 +134,7 @@ class Relaxing[N: Label, V: Place](Frozen, Choice):
     How relations are relaxed: the op that has a problem minimise a penalty over pairs of
     places, built in the graph, in place of holding `a = b` for each. A driver's own penalty
     cannot do what an architecture asks of it: put the term in a problem other than the one
-    holding the relation, or in several; expose its weights or multipliers to an outer loop.
+    holding the relation, or in several; expose its weights or multipliers to an outer problem.
 
     Handed in as:
 
@@ -161,24 +162,6 @@ class Relaxing[N: Label, V: Place](Frozen, Choice):
     def held(self, into: N, pairs: tuple[tuple[V, V | None], ...]) -> GraphOp[N, V]:
         '''The op having `into` hold `a = b` for each pair besides its own relations, `a = 0`
         where `b` is `None`: what a problem holds of what others minimise (CO's top).'''
-
-
-class Updating[N: Label, V: Place](Frozen, Choice):
-    '''
-    How what the problems inside hold fixed is updated around them: the op making it the
-    unknowns of a fixed point around `inner`, each iteration updating it from the answer.
-    (i.e. conventionally ALC's method of multipliers, the update a body handed in)
-
-    Handed in as:
-
-    a distributed preset's `update`, e.g. `cx.flat.alc(parts, relaxing=..., update=
-    MultiplierUpdating(multiplier_update, (V,), at))`.
-    '''
-
-    @abstractmethod
-    def __call__(self, inner: N, pairs: tuple[tuple[V, V], ...]) -> GraphOp[N, V]:
-        '''The op iterating around `inner`, the update reading `pairs`, each pair's two
-        places in order.'''
 
 
 class Scalarising[N: Label, V: Place](Frozen, Choice):
@@ -220,5 +203,4 @@ class ConditionReading[V: Place](Frozen, Choice):
         '''Each relation of `condition`, with the places it reads, in order.'''
 
 
-__all__ = ['ModelReading', 'Closing', 'Linking', 'Relaxing', 'Updating', 'Scalarising',
-           'ConditionReading']
+__all__ = ['ModelReading', 'Closing', 'Linking', 'Relaxing', 'Scalarising', 'ConditionReading']

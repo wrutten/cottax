@@ -52,13 +52,13 @@ from .architectures import (
 )
 from .combine import Combine
 from .cut_rules import CutRule, GaussSeidel, GaussSeidelOrdered, ToCut
-from .interface import Closing, ConditionReading, Linking, Relaxing, Scalarising, Updating
+from .interface import Closing, ConditionReading, Linking, Relaxing, Scalarising
 from .links import not_produced, reads_of, targets
 from .parts import (
     Linked, Part, Parts, check_parts, built, members, moved_to_first, others, remainder,
 )
 from .refusals import (
-    ChoiceMissing, ChoiceNotTaken, NoParameters, NoPart, PartCoupledInside, PartNestsInside,
+    ChoiceMissing, NoParameters, NoPart, PartCoupledInside, PartNestsInside,
 )
 
 type Pairs[V: Place] = tuple[tuple[V, V], ...]
@@ -104,11 +104,9 @@ class _Stage[N: Label, V: Place](Composite[N, V]):
 # ---------------------------------------------------------------- the checks
 
 def check_choices(op: 'Distributed') -> Iterator[Violation]:
-    '''A preset that relaxes is given its relaxing; one with no outer loop takes no update.'''
+    '''A preset that relaxes is given its relaxing.'''
     if op.parts and op.relaxes and op.relaxing is None:
         yield ChoiceMissing(op.preset, 'relaxing')
-    if op.update is not None and not op.iterates:
-        yield ChoiceNotTaken(op.preset, 'update')
 
 
 def check_partition(op: 'Distributed', graph: Graph) -> Iterator[Violation]:
@@ -161,8 +159,6 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
     '''The monolithic architecture placing a problem with no parts (R13, R16).'''
     inside_rule : CutRule[N, V] = field(default=GaussSeidel(), kw_only=True)
     '''The rule of `inside`, and of each part's own `inside` (R16).'''
-    update      : Updating[N, V] | None = field(default=None, kw_only=True)
-    '''The outer loop's update, with its body; `None` leaves what it would update fixed.'''
     scalarising : Scalarising[N, V] | None = field(default=None, kw_only=True)
     '''How a problem with several objectives is folded (R34); `None` leaves them, for a
     driver that weights them.'''
@@ -173,8 +169,6 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
     '''Whether the remainder is a problem of its own (R21).'''
     relaxes  : ClassVar[bool] = False
     '''Whether the preset relaxes its links, and so needs a relaxing.'''
-    iterates : ClassVar[bool] = False
-    '''Whether the preset has an outer loop, and so takes an update.'''
     part_objectives : ClassVar[bool] = True
     '''Whether a part may list a condition stating an objective; CO's may not (R39).'''
     preset   : ClassVar[str] = 'distributed'
@@ -285,10 +279,6 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
         if outer:
             (inner,) = Nesting.of(g).outermost
             run('outer', (SetOwnsInside(c, self.relaxing.parameters), Nest(inner, c)))
-        if self.update is not None:
-            (inner,) = Nesting.of(g).outermost
-            run('outer loop', (self.update(inner, tuple(pair for pairs in own.values()
-                                                         for pair in pairs)),))
         if self.scalarising is not None:
             run('fold', tuple(self.scalarising(p, self.names.place_at(p))
                               for p in (self.top, *(q.name for q in parts))
@@ -338,7 +328,7 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
 
     def __repr__(self) -> str:
         names = ', '.join(str(p.name) for p in self.parts)
-        chosen = ', '.join(repr(c) for c in (self.relaxing, self.update, self.scalarising)
+        chosen = ', '.join(repr(c) for c in (self.relaxing, self.scalarising)
                            if c is not None)
         return f'{self.preset}(parts({names}), {self.top}{", " + chosen if chosen else ""})'
 

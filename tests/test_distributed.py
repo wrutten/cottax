@@ -25,7 +25,7 @@ from cottax.consumers.architectures.cut_rules import GaussSeidel, GaussSeidelOrd
 from cottax.consumers.architectures.distributed import ALC, ASO, ATC, CO
 from cottax.consumers.visualization.lookup import spell_plain
 from cottax.relational.consumers.architectures import (
-    LocalLinking, MultiplierUpdating, Penalising, RelationalReading, WeightedScalarising,
+    LocalLinking, Penalising, RelationalReading, WeightedScalarising,
 )
 from cottax.relational.mints import Discrepancy
 from graphs import refusals
@@ -59,13 +59,11 @@ COUPLED_CONDITIONS = (REQ_G1, REQ_G2, BX1, BZ1, BZ2, MIN_F1)
 
 def phi(*args): return 0.0
 def weighted_sum(weights, *objectives): return 0.0
-def multiplier_update(w, v, *pairs): return v
 
 
 CHOSEN = dict(closing=flat.closing, linking=LocalLinking(), reading=RelationalReading(),
               names=flat.derived)
 FOLD = WeightedScalarising(weighted_sum)
-UPDATE = MultiplierUpdating(multiplier_update, (V,), flat.node('multipliers'), (W,))
 
 
 def co(version=2, parts=CO_PARTS, **kw):
@@ -213,8 +211,6 @@ def kinds(found) -> list[str]:
 def test_a_preset_refuses_what_its_architecture_cannot_take():
     assert kinds(violations(ASO, (), OPT, **CHOSEN)) == ['NoPart']
     assert kinds(violations(CO, CO_PARTS, OPT, **CHOSEN)) == ['ChoiceMissing']
-    assert kinds(violations(CO, CO_PARTS, OPT, **CHOSEN, relaxing=Penalising(phi),
-                            update=UPDATE)) == ['ChoiceNotTaken']
 
 
 def test_alc_s_parts_price_the_pairs_touching_them_alone():

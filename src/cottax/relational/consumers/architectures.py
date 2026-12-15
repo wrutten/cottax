@@ -1,23 +1,23 @@
 '''Registers how an architecture places a relational condition (`ModelReading`), with why one
 is no implicit model; offers its closing, `FixedPointClosing`, each group of cuts closed by a
 `FixedPointCut`; its linking, `LocalLinking`, each group linked by a `StatedCut` to copies
-named after their owner; its relaxing, `Penalising`, a penalty body handed in and built by `Relax`;
-its updating, `MultiplierUpdating`, an update body handed in and built by `OuterLoop`; its
-scalarising, `WeightedScalarising`, a fold body handed in and built by `Scalarise`; and its
-reading, `RelationalReading`, what a preset reads of a relational condition.'''
+named after their owner; its relaxing, `Penalising`, a penalty body handed in and built by
+`Relax`; its scalarising, `WeightedScalarising`, a fold body handed in and built by
+`Scalarise`; and its reading, `RelationalReading`, what a preset reads of a relational
+condition.'''
 
 from ...core import Copy, Cut, FunctionalNode, Label, Local, Place, PlaceToPlace, Violation, Dependencies
 from ...consumers.architectures.interface_types import ToCut
 from ...core.frozen import answers, choice, converted
 from ...core.realisation import Implementation
 from ...consumers.architectures.interface import (
-    Closing, ConditionReading, Linking, ModelReading, Relaxing, Scalarising, Updating,
+    Closing, ConditionReading, Linking, ModelReading, Relaxing, Scalarising,
 )
 from ...consumers.architectures.interface_types import At
 from ..classification import is_equalities
-from ..mints import Discrepancy, Updated, Weighted, Weights
+from ..mints import Discrepancy, Weighted, Weights
 from ..relational_condition import RelationalCondition
-from ..rewrites import Duplicate, FixedPointCut, Hold, OuterLoop, Relax, Scalarise, StatedCut
+from ..rewrites import Duplicate, FixedPointCut, Hold, Relax, Scalarise, StatedCut
 
 
 @answers(RelationalCondition)
@@ -115,30 +115,6 @@ class Penalising[N: Label, V: Place](Relaxing[N, V]):
 
     def __repr__(self) -> str:
         return f'penalising({getattr(self.phi, "__name__", self.phi)!r})'
-
-
-@choice(Updating)
-class MultiplierUpdating[N: Label, V: Place](Updating[N, V]):
-    '''The update handed in as a body, `update(*parameters, *unknowns, *pairs)`, returning each
-    unknown's next estimate in order (one unknown: the whole return value). The unknowns,
-    places φ reads as fixed until now, become the unknowns of a fixed point at `at` holding
-    `u = ^updated.u` for each, the update bound at `^updated.<at>`; `parameters` it reads and
-    leaves fixed. ALC's multipliers, and whatever else the update carries: Tosserams et al.'s
-    (2008) penalty weights (Eq. 25) and the last inconsistencies their update compares
-    against. Built by `OuterLoop`.'''
-
-    update     : object
-    unknowns   : tuple[V, ...] = converted(tuple)
-    at         : N
-    parameters : tuple[V, ...] = converted(tuple, default=())
-
-    def __call__(self, inner: N, pairs: tuple[tuple[V, V], ...]) -> OuterLoop[N, V]:
-        return OuterLoop(inner, self.at, self.unknowns, tuple(map(Updated(), self.unknowns)),
-                         (*self.parameters, *self.unknowns, *(v for p in pairs for v in p)),
-                         Updated()(self.at), {Implementation: self.update})
-
-    def __repr__(self) -> str:
-        return f'multiplier_updating({getattr(self.update, "__name__", self.update)!r})'
 
 
 @choice(Scalarising)

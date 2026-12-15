@@ -28,7 +28,7 @@ from ..pytree.consumers.execution import completed
 from ..pytree.consumers.declaration import Static
 from ..pytree.consumers.surface import InFull, N, PytreeLocator, Under, V, Var
 from ..relational import (
-    Duplicate, Eq, FixedPointCut, Hold, Le, Max, Min, Objective, OuterLoop, Relation, StatedCut,
+    Duplicate, Eq, FixedPointCut, Hold, Le, Max, Min, Objective, Relation, StatedCut,
     RelationalCondition, Relax, Scalarise, Scaling,
 )
 from ..relational.contracts import (
@@ -43,7 +43,7 @@ from ..ode import consumers as _ode_answers  # noqa: F401
 from ..pytree import consumers as _pytree_answers  # noqa: F401
 from ..relational import consumers as _relational_answers  # noqa: F401
 from ..relational.consumers.architectures import (
-    FixedPointClosing, LocalLinking, MultiplierUpdating, Penalising, RelationalReading,
+    FixedPointClosing, LocalLinking, Penalising, RelationalReading,
     WeightedScalarising,
 )
 from ..relational.consumers.declaration import (
@@ -127,9 +127,8 @@ cond, require, lower, upper, target, scales, weights = (
                          _relational_mints.Lower(), _relational_mints.Upper(),
                          _relational_mints.Target(), _relational_mints.Scales(),
                          _relational_mints.Weights()))
-discrepancy, weighted, updated = (
-    Purpose(m) for m in (_relational_mints.Discrepancy(), _relational_mints.Weighted(),
-                         _relational_mints.Updated()))
+discrepancy, weighted = (
+    Purpose(m) for m in (_relational_mints.Discrepancy(), _relational_mints.Weighted()))
 rate, initial, span, kinks, jumps, times, trajectory = (
     Purpose(m) for m in (_ode_mints.Rate(), _ode_mints.Initial(), _ode_mints.Span(),
                          _ode_mints.Kinks(), _ode_mints.Jumps(), _ode_mints.Times(),
@@ -193,7 +192,7 @@ __all__ = [
     'Architecting', 'Driving', 'ShippedSurface', 'Drive', 'RolePlaces', 'core_role_places',
     'Mint', 'Copy', 'Closure', 'Local', 'Purpose',
     'copy', 'closure', 'given', 'start', 'steps', 'solve', 'cond', 'require', 'lower', 'upper',
-    'target', 'scales', 'weights', 'discrepancy', 'weighted', 'updated',
+    'target', 'scales', 'weights', 'discrepancy', 'weighted',
     'rate', 'initial', 'span', 'kinks', 'jumps', 'times', 'trajectory',
     'Locator', 'Conventions', 'Shipped', 'PytreeLocator', 'Under', 'InFull',
     'Scope', 'flat', 'absolute', 'Declared', 'tags_of',
@@ -204,8 +203,8 @@ __all__ = [
     'IndividualFeasible', 'Simultaneous', 'Analysis', 'MDF', 'IDF', 'SAND', 'MDA', 'Boxes',
     'Bodies', 'Disciplines', 'Solves', 'Resolution', 'ByReading',
     'Parts', 'Distributed', 'ASO', 'CO', 'ATC', 'ALC', 'PartsUnderTop', 'PartsInTurn',
-    'StatedCut', 'Duplicate', 'Relax', 'Hold', 'OuterLoop', 'Scalarise',
-    'LocalLinking', 'Penalising', 'MultiplierUpdating', 'WeightedScalarising', 'RelationalReading',
+    'StatedCut', 'Duplicate', 'Relax', 'Hold', 'Scalarise',
+    'LocalLinking', 'Penalising', 'WeightedScalarising', 'RelationalReading',
     'Eq', 'Le', 'Min', 'Max', 'Objective', 'Relation', 'RelationalCondition',
     'RootFinding', 'FixedPointIteration', 'Minimisation', 'ConstrainedMinimisation',
     'WeightedMinimisation', 'Weights',
