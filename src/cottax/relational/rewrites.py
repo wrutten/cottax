@@ -1,8 +1,9 @@
 '''The rewrites on a relational condition: `Determine` and `Undetermine`, which name and drop
 its unknowns; `FixedPointCut`, cuts closed by a problem on their copies, and `StatedCut`, cuts
-stated by a condition determining nothing; `Relax`, relations minimised instead of held, and `Hold`,
-relations a problem holds besides; `Scalarise`, a problem's objectives folded into one; and
-`OuterLoop`, places held fixed made the unknowns of a fixed point around a problem.'''
+stated by a condition determining nothing; `Duplicate`, a condition copied, determining
+nothing; `Relax`, a constraint minimised instead of held, and `Hold`, relations a problem
+holds besides; `Scalarise`, a problem's objectives folded into one; and `OuterLoop`, places
+held fixed made the unknowns of a fixed point around a problem.'''
 
 import dataclasses
 from abc import abstractmethod
@@ -152,75 +153,135 @@ def _states(relation: Relation, pair: tuple) -> bool:
     return relation.op is Eq and {relation.lhs, relation.rhs} == set(pair)
 
 
-def check_pairs(op: 'Relax') -> Iterator[Violation]:
-    '''Something is relaxed, each pair two places.'''
-    if not op.pairs:
-        yield NothingRelaxed()
-    if odd := tuple(p for p in op.pairs if not (isinstance(p, tuple) and len(p) == 2)):
+def _undriven_relational(at: Label, graph: Graph) -> Iterator[Violation]:
+    '''`at` is an undriven relational condition node.'''
+    node = graph[at] if at in graph else None
+    if not isinstance(node, ConditionalNode) or not isinstance(node.condition, RelationalCondition):
+        yield NotRelationalProblem(at)
+    elif node.driver is not None:
+        yield RelaxesDriven(at)
+
+
+def _reads_outside(condition: RelationalCondition, relations: tuple, objectives: tuple) -> tuple:
+    '''What `condition` reads from outside that `relations` and `objectives` still use.'''
+    used = {t for r in relations for t in r.terms} | {o.place for o in objectives}
+    return tuple(q for q in condition.parameters if q in used)
+
+
+# ---------------------------------------------------------------- a condition, duplicated
+
+def check_duplicates(op: 'Duplicate') -> Iterator[Violation]:
+    '''Something is copied, each pair two places.'''
+    if not op.copies:
+        yield NothingDuplicated()
+    if op.pairs is not None and (odd := tuple(
+            p for p in op.pairs if not (isinstance(p, tuple) and len(p) == 2))):
         yield NotAPair(odd)
 
 
-def check_relaxes_undriven_and_stated(op: 'Relax', graph: Graph) -> Iterator[Violation]:
-    '''`into` and every source are undriven relational problems, and where sources are named
-    each pair is stated by one of them.'''
-    for at in dict.fromkeys((op.into, *op.sources)):
-        node = graph[at] if at in graph else None
-        if not isinstance(node, ConditionalNode) or not isinstance(node.condition, RelationalCondition):
-            yield NotRelationalProblem(at)
-            return
-        if node.driver is not None:
-            yield RelaxesDriven(at)
-    if op.sources and (unstated := tuple(
-            p for p in op.pairs
-            if not any(_states(r, p) for s in op.sources for r in graph[s].condition.relations))):
-        yield PairNotStated(unstated, op.sources)
+def check_duplicated_undriven_and_stated(op: 'Duplicate', graph: Graph) -> Iterator[Violation]:
+    '''`node` is an undriven relational condition node, stating each pair asked for.'''
+    if found := tuple(_undriven_relational(op.node, graph)):
+        yield from found
+        return
+    relations = graph[op.node].condition.relations
+    if op.pairs is not None and (unstated := tuple(
+            p for p in op.pairs if not any(_states(r, p) for r in relations))):
+        yield PairNotStated(unstated, (op.node,))
+
+
+class Duplicate[N: Label, V: Place](Composite[N, V]):
+    '''
+    A condition node copied to each of `copies`, every copy determining nothing, so no place
+    gets two owners: the condition held in one place and relaxed in others (ALC's `C`).
+    With `pairs`, a copy states only the equalities of those pairs, in their order, and its
+    objectives: the part of a consistency one problem prices (ATC's parts, Tosserams et al.
+    2008, Eq. 20).
+    '''
+
+    node   : N
+    copies : tuple[N, ...] = converted(tuple)
+    pairs  : tuple[tuple[V, V], ...] | None = None
+    '''The pairs whose equalities each copy states; `None` for every relation.'''
+
+    checks = (check_duplicates,)
+    checks_graph = (check_duplicated_undriven_and_stated,)
+
+    def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        node = graph[self.node]
+        c = node.condition
+        relations = c.relations if self.pairs is None else tuple(
+            next(r for r in c.relations if _states(r, p)) for p in self.pairs)
+        copy = dataclasses.replace(node, condition=dataclasses.replace(
+            c, relations=relations, owns_inside=(),
+            reads_outside=_reads_outside(c, relations, c.objectives)))
+        return (Insert(OrderedMap({at: copy for at in self.copies})),)
+
+    def __repr__(self) -> str:
+        some = '' if self.pairs is None else f', {len(self.pairs)} pairs'
+        return f'duplicate({self.node} -> {", ".join(map(str, self.copies))}{some})'
+
+
+# ---------------------------------------------------------------- a constraint, relaxed
+
+def check_relaxes_equalities_alone(op: 'Relax', graph: Graph) -> Iterator[Violation]:
+    '''`node` is an undriven relational condition node stating equalities and nothing else:
+    one constraint, replaced whole by its penalty.'''
+    if found := tuple(_undriven_relational(op.node, graph)):
+        yield from found
+        return
+    c = graph[op.node].condition
+    if c.objectives or any(r.op is not Eq for r in c.relations):
+        yield NotEqualitiesAlone(op.node, tuple(str(r) for r in c.relations if r.op is not Eq),
+                                 len(c.objectives))
+    elif not c.relations:
+        yield NothingRelaxed()
 
 
 class Relax[N: Label, V: Place](Composite[N, V]):
     '''
-    Relations minimised instead of held: a node at `at` reads `parameters`, then each pair's
-    two places in order, and owns `discrepancy`, φ over the pairs, which `into` minimises
-    beside its other objectives. Each pair's relation, `a = b` either way round, is taken off
-    whichever of `sources` states it, and a parameter no relation left uses with it (φ reads
-    it now); with no source, φ only reads the pairs, held or relaxed elsewhere. No sum is
-    built: `into`'s objectives and φ are folded by `Scalarise`.
+    A constraint replaced by an objective: `node`, stating equalities alone, minimises φ over
+    them instead of holding them. A node at `at` reads `parameters`, then each equality's two
+    sides in order, and owns `discrepancy`, φ; `node` keeps what it owns, holds nothing and
+    minimises `discrepancy`, reading from outside nothing but φ. What the penalty goes into is
+    said after: `Combine` it into a problem, beside that problem's objectives, folded by
+    `Scalarise`; `Duplicate` it first to relax one consistency in several problems.
     '''
 
-    into        : N
-    pairs       : tuple[tuple[V, V], ...]
+    # TODO(inequalities): relax `g <= 0` too, through a slack: φ over `g + s**2` (Tosserams
+    # et al. 2008, Eq. 23), the slack `s` an unknown the relaxed problem determines, or one
+    # handed in among `parameters`. Only equalities are relaxed now (`NotEqualitiesAlone`).
+
+    node        : N
     at          : N
     '''Where φ binds -- a binding of its own.'''
     discrepancy : V
-    '''What φ owns, and `into` minimises.'''
-    parameters  : tuple[V, ...] = ()
-    '''What φ reads before the pairs, held fixed by `into`: a weight, the multipliers.'''
-    sources     : tuple[N, ...] = ()
+    '''What φ owns, and `node` minimises.'''
+    parameters  : tuple[V, ...] = converted(tuple, default=())
+    '''What φ reads before the pairs, held fixed by the problem minimising it: a weight,
+    the multipliers.'''
     attributes  : OrderedMap = converted(as_ordered_map, default={})
     '''What φ's node carries, its implementation among them: `body(*parameters, *pairs)`,
     handed in by a consumer.'''
 
-    checks = (check_pairs,)
-    checks_graph = (check_relaxes_undriven_and_stated,)
+    checks_graph = (check_relaxes_equalities_alone,)
+
+    def pairs(self, graph: Graph[N, V]) -> tuple[tuple[V, V], ...]:
+        '''Each equality of `node` in `graph` as the pair φ reads, its two sides in order.'''
+        return tuple((r.lhs, r.rhs) for r in graph[self.node].condition.relations)
 
     def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
-        phi = FunctionalNode((*self.parameters, *(v for p in self.pairs for v in p)),
+        phi = FunctionalNode((*self.parameters, *(v for p in self.pairs(graph) for v in p)),
                              (self.discrepancy,), attributes=self.attributes)
-        replaced: dict = {}
-        for s in self.sources:
-            c = graph[s].condition
-            kept = tuple(r for r in c.relations if not any(_states(r, p) for p in self.pairs))
-            if len(kept) != len(c.relations):
-                fixed = tuple(q for q in c.parameters if any(q in r.terms for r in kept))
-                replaced[s] = dataclasses.replace(graph[s], condition=dataclasses.replace(
-                    c, relations=kept, reads_outside=fixed))
-        node = replaced.get(self.into, graph[self.into])
-        replaced[self.into] = dataclasses.replace(node, condition=dataclasses.replace(
-            node.condition, objectives=(*node.condition.objectives, Objective(self.discrepancy, Min))))
-        return (Insert({self.at: phi}), Replace(OrderedMap(replaced)))
+        node = graph[self.node]
+        relaxed = dataclasses.replace(node.condition, relations=(),
+                                      objectives=(Objective(self.discrepancy, Min),),
+                                      reads_outside=())
+        return (Insert({self.at: phi}),
+                Replace(OrderedMap({self.node: dataclasses.replace(node, condition=relaxed)})))
 
     def __repr__(self) -> str:
-        off = f' off {", ".join(map(str, self.sources))}' if self.sources else ''
-        return f'relax({len(self.pairs)} pairs{off} -> min {self.discrepancy} in {self.into} @ {self.at})'
+        return f'relax({self.node} -> min {self.discrepancy} @ {self.at})'
 
 
 def check_held(op: 'Hold') -> Iterator[Violation]:
@@ -367,9 +428,22 @@ class NotRelationalProblem(Violation):
     error    = TypeError
     template = '{problem!r} is not a condition node stating relations and objectives'
 
+class NothingDuplicated(Violation):
+    error    = ValueError
+    template = 'duplicate(): no copy named'
+
+class NotEqualitiesAlone(Violation):
+    node       : Label
+    others     : tuple
+    objectives : int
+    error    = ValueError
+    template = ('{node!r} states {others!r} and {objectives} objectives besides its equalities: '
+                'Relax replaces a constraint of equalities alone by its penalty -- relax it '
+                'before combining it into a problem')
+
 class NothingRelaxed(Violation):
     error    = ValueError
-    template = 'relax(): no pair -- nothing is relaxed'
+    template = 'relax(): the node states no equality -- nothing is relaxed'
 
 class NotAPair(Violation):
     pairs : tuple
@@ -397,14 +471,14 @@ class RelaxesDriven(Violation):
     problem : Label
     error    = ValueError
     template = ('{problem!r} is driven: its driver answers the condition as it stands -- '
-                '`Undrive` it before relaxing into it or off it')
+                '`Undrive` it before relaxing or duplicating it')
 
 class PairNotStated(Violation):
     pairs   : tuple
     sources : tuple
     error    = ValueError
-    template = ('{pairs!r}: no relation of {sources!r} states it -- relax a relation off the '
-                'problem holding it, or name no source to only penalise the pair')
+    template = ('{pairs!r}: no relation of {sources!r} states it -- name pairs the condition '
+                'states, either way round')
 
 class FoldsDriven(Violation):
     problem : Label

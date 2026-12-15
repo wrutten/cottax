@@ -141,10 +141,17 @@ class Relaxing[N: Label, V: Place](Frozen, Choice):
     '''
 
     @abstractmethod
-    def __call__(self, into: N, place: V, pairs: tuple[tuple[V, V], ...],
-                 sources: tuple[N, ...]) -> GraphOp[N, V]:
-        '''The op having `into` (its name read as the place `place`) minimise a penalty over
-        `pairs`, each pair's relation taken off whichever of `sources` states it.'''
+    def __call__(self, node: N, into: N, place: V) -> GraphOp[N, V]:
+        '''The op relaxing `node`, a constraint of equalities alone, in place: it minimises a
+        penalty over them instead of holding them, the penalty named after `into` (its name
+        read as the place `place`), the problem it is then combined into.'''
+
+    @abstractmethod
+    def duplicated(self, node: N, copies: tuple[N, ...],
+                   pairs: tuple[tuple[V, V], ...] | None) -> GraphOp[N, V]:
+        '''The op copying `node` to each of `copies`, determining nothing, each stating only
+        the equalities of `pairs`, in their order, where given: one consistency relaxed in
+        several problems.'''
 
     @abstractmethod
     def held(self, into: N, pairs: tuple[tuple[V, V | None], ...]) -> GraphOp[N, V]:

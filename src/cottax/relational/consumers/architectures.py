@@ -17,7 +17,7 @@ from ...consumers.architectures.interface_types import At
 from ..classification import is_equalities
 from ..mints import Discrepancy, Updated, Weighted, Weights
 from ..relational_condition import RelationalCondition
-from ..rewrites import FixedPointCut, Hold, OuterLoop, Relax, Scalarise, StatedCut
+from ..rewrites import Duplicate, FixedPointCut, Hold, OuterLoop, Relax, Scalarise, StatedCut
 
 
 @answers(RelationalCondition)
@@ -96,15 +96,19 @@ class Penalising[N: Label, V: Place](Relaxing[N, V]):
     '''φ handed in as a body, `phi(*parameters, *pairs)`: a jax function of the parameters
     (places the problem holds fixed: a weight, the multipliers), then each pair's two places
     in order, giving one value. Built by `Relax` at `^discrepancy.<into>`, owning
-    `^discrepancy.<into's place>`.'''
+    `^discrepancy.<into's place>`; a consistency relaxed in several problems is copied by
+    `Duplicate`.'''
 
     phi        : object
-    parameters : tuple[V, ...] = ()
+    parameters : tuple[V, ...] = converted(tuple, default=())
 
-    def __call__(self, into: N, place: V, pairs: tuple[tuple[V, V], ...],
-                 sources: tuple[N, ...]) -> Relax[N, V]:
-        return Relax(into, tuple(pairs), Discrepancy()(into), Discrepancy()(place),
-                     tuple(self.parameters), tuple(sources), {Implementation: self.phi})
+    def __call__(self, node: N, into: N, place: V) -> Relax[N, V]:
+        return Relax(node, Discrepancy()(into), Discrepancy()(place), self.parameters,
+                     {Implementation: self.phi})
+
+    def duplicated(self, node: N, copies: tuple[N, ...],
+                   pairs: tuple[tuple[V, V], ...] | None) -> Duplicate[N, V]:
+        return Duplicate(node, copies, None if pairs is None else tuple(pairs))
 
     def held(self, into: N, pairs: tuple[tuple[V, V | None], ...]) -> Hold[N, V]:
         return Hold(into, tuple(pairs))

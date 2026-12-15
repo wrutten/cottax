@@ -1,6 +1,7 @@
 '''
-`Relax` (`relational/rewrites.py`): relations minimised instead of held, a penalty φ over
-their pairs built in the graph; `Hold`, relations held besides; `OuterLoop`, what was fixed
+`Relax` (`relational/rewrites.py`): a constraint minimised instead of held, a penalty φ over
+its equalities built in the graph; `Duplicate`, a condition copied, owning nothing, to relax
+one consistency in several problems; `Hold`, relations held besides; `OuterLoop`, what was fixed
 iterated around a problem; and the choices that build them and `Scalarise` for a preset,
 `Penalising`, `MultiplierUpdating`, `WeightedScalarising`, and the `RelationalReading` a
 preset asks (`relational/consumers/architectures.py`).
@@ -12,20 +13,24 @@ from jax.tree_util import GetAttrKey
 
 import cottax.assemblies.jax as cx
 from cottax.assemblies.jax import absolute, flat
-from cottax.core import ConditionalNode, FunctionalNode
+from cottax.core import ConditionalNode, FunctionalNode, Insert
 from cottax.core.frozen import OrderedMap, violations
 from cottax.core.plan import Plan
 from cottax.core.realisation import Implementation, implementation_of, implemented
 from cottax.pytree.path import NodePath, VarPath
-from cottax.relational import Eq, Le, Min, Objective, Relation, RelationalCondition, Relax
+from cottax.consumers.architectures import Combine
+from cottax.relational import (
+    Duplicate, Eq, Le, Min, Objective, Relation, RelationalCondition, Relax,
+)
 from cottax.relational.contracts import ConstrainedMinimisation
 from cottax.relational.mints import Discrepancy, Updated, Weighted, Weights
 from cottax.relational.consumers.architectures import (
     MultiplierUpdating, Penalising, RelationalReading, WeightedScalarising,
 )
 from cottax.relational.rewrites import (
-    Hold, HoldsDriven, NotAPair, NothingHeld, NothingRelaxed, NotOnePerUnknown,
-    NotRelationalProblem, OuterLoop, PairNotStated, RelaxesDriven, Scalarise,
+    Hold, HoldsDriven, NotAPair, NotEqualitiesAlone, NothingDuplicated, NothingHeld,
+    NothingRelaxed, NotOnePerUnknown, NotRelationalProblem, OuterLoop, PairNotStated,
+    RelaxesDriven, Scalarise,
 )
 from graphs import graph_of, refusals
 
@@ -58,49 +63,97 @@ def linked():
     }))
 
 
-def test_relax_takes_the_relation_off_and_has_into_minimise_phi_over_the_pair():
-    g = (Plan(linked()) + Relax(N('sub'), ((YC, Y),), N('phi'), PHI, sources=(N('sub'),))).graph
+def stated():
+    '''`linked`, its consistency stated apart: `sub` over `x` and `yc` minimising `f`; `link`
+    stating `yc = y` and `z = zc`, owning nothing; `top` over `z` and `zc`, holding `g <= 0`.'''
+    return graph_of(OrderedMap({
+        N('d'):    call([X, YC], [Y]),
+        N('obj'):  call([X, Y], [F]),
+        N('e'):    call([ZC], [V('g')]),
+        N('sub'):  RelationalCondition((), (Objective(F, Min),), (X, YC), ()),
+        N('link'): RelationalCondition((Relation(YC, Y, Eq), Relation(Z, ZC, Eq)), (), (), ()),
+        N('top'):  RelationalCondition((Relation(V('g'), None, Le),), (), (Z, ZC), ()),
+    }))
+
+
+def relaxed_into_sub(parameters=()):
+    '''`link` relaxed in place, φ reading `parameters`, and combined into `sub`.'''
+    return (Plan(stated()) + Relax(N('link'), N('phi'), PHI, parameters)
+            + Combine(N('sub'), (N('sub'), N('link')), RelationalCondition)).graph
+
+
+def test_relax_replaces_a_constraint_by_min_phi_over_its_equalities():
+    '''The link holds nothing now, minimises φ and reads nothing from outside; φ reads each
+    equality's two sides, in the order the condition states them, either way round.'''
+    g = (Plan(stated()) + Relax(N('link'), N('phi'), PHI, (W,))).graph
+    link = g[N('link')].condition
+    assert link.relations == () and link.objectives == (Objective(PHI, Min),)
+    assert link.unknowns == () and link.reads_outside == ()
+    assert g[N('phi')].reads == (W, YC, Y, Z, ZC) and g[N('phi')].owns == (PHI,)
+
+
+def test_a_relaxed_constraint_combined_into_a_problem_is_minimised_beside_its_objective():
+    g = relaxed_into_sub()
     sub = g[N('sub')].condition
     assert sub.relations == () and sub.objectives == (Objective(F, Min), Objective(PHI, Min))
-    assert sub.unknowns == (X, YC)
-    assert g[N('phi')].reads == (YC, Y) and g[N('phi')].owns == (PHI,)
+    assert sub.unknowns == (X, YC) and N('link') not in g
 
 
-def test_phi_reads_the_parameters_then_the_pairs_and_into_need_not_be_a_source():
-    '''A pair may be held by another problem than the one minimising φ (CO's targets, held
-    by the top, priced in a subproblem); either way round, `y = yc` or `yc = y`.'''
-    op = Relax(N('sub'), ((YC, Y), (Z, ZC)), N('phi'), PHI, parameters=(W,),
-               sources=(N('sub'), N('top')))
-    g = (Plan(linked()) + op).graph
-    assert g[N('phi')].reads == (W, YC, Y, Z, ZC)
-    assert g[N('top')].condition.relations == (Relation(V('g'), None, Le),)
-    assert g[N('sub')].condition.relations == ()
-
-
-def test_with_no_source_phi_only_reads_the_pairs():
-    '''ATC's system prices every pair its subproblems were relaxed off already.'''
-    g = (Plan(linked()) + Relax(N('top'), ((YC, Y),), N('phi'), PHI)).graph
-    assert g[N('sub')].condition.relations == (Relation(YC, Y, Eq),)
-    assert g[N('top')].condition.objectives == (Objective(PHI, Min),)
-
-
-def test_relax_refuses_no_pair_an_odd_pair_a_driver_an_unstated_pair_and_a_function():
-    kinds = lambda op, g: [type(v) for v in refusals(op, g)]
-    relax = lambda into, pairs, sources=(N('sub'),): Relax(into, pairs, N('phi'), PHI, sources=sources)
-    assert [type(v) for v in violations(Relax, N('sub'), (), N('phi'), PHI)] == [NothingRelaxed]
-    assert [type(v) for v in violations(Relax, N('sub'), ((YC, Y, X),), N('phi'), PHI)] == [NotAPair]
-    assert kinds(relax(N('sub'), ((Z, ZC),)), linked()) == [PairNotStated]
-    assert kinds(relax(N('d'), ((YC, Y),)), linked()) == [NotRelationalProblem]
+def test_relax_refuses_a_node_stating_more_than_equalities_a_function_and_a_driver():
+    '''One constraint of equalities alone: not a problem minimising an objective (relax its
+    constraint before combining it in), not an inequality, nor nothing at all.'''
+    kinds = lambda op, g: [type(v) for v in refusals(op, g)]               # noqa: E731
+    relax = lambda node: Relax(node, N('phi'), PHI)                         # noqa: E731
+    assert kinds(relax(N('sub')), stated()) == [NotEqualitiesAlone]
+    assert kinds(relax(N('top')), stated()) == [NotEqualitiesAlone]
+    assert kinds(relax(N('d')), stated()) == [NotRelationalProblem]
+    bare = ConditionalNode(RelationalCondition((), (), (V('u'),), ()))          # a bare top (R9)
+    bare = (Plan(stated()) + Insert(OrderedMap({N('bare'): bare}))).graph
+    assert kinds(relax(N('bare')), bare) == [NothingRelaxed]
     driven = (Plan(linked()) + absolute.assign(N('sub'), ConstrainedMinimisation)).graph
-    assert kinds(relax(N('sub'), ((YC, Y),)), driven) == [RelaxesDriven]
-    for v in (*violations(Relax, N('sub'), (), N('phi'), PHI),
-              *violations(Relax, N('sub'), ((YC, Y, X),), N('phi'), PHI)):
-        v.message
-    for op, g in ((relax(N('sub'), ((Z, ZC),)), linked()),
-                  (relax(N('d'), ((YC, Y),)), linked()), (relax(N('sub'), ((YC, Y),)), driven)):
+    assert kinds(relax(N('sub')), driven) == [RelaxesDriven]
+    for op, g in ((relax(N('sub')), stated()), (relax(N('d')), stated()), (relax(N('sub')), driven),
+                  (relax(N('bare')), bare)):
         for v in refusals(op, g):
             v.message
-    assert repr(relax(N('sub'), ((YC, Y),))) == 'relax(1 pairs off .sub -> min .phi in .sub @ .phi)'
+    assert repr(relax(N('link'))) == 'relax(.link -> min .phi @ .phi)'
+
+
+# ---------------------------------------------------------------- a condition, duplicated
+
+def test_duplicate_copies_a_condition_each_copy_determining_nothing():
+    '''`sub` copied twice: the same condition, but what it owns, so no place has two owners.'''
+    g = (Plan(linked()) + Duplicate(N('sub'), (N('one'), N('two')))).graph
+    for copy in (N('one'), N('two')):
+        assert g[copy].condition.relations == g[N('sub')].condition.relations
+        assert g[copy].condition.objectives == (Objective(F, Min),)
+        assert g[copy].owns_inside == ()
+    assert g[N('sub')].owns_inside == (X, YC)
+
+
+def test_duplicate_with_pairs_states_only_theirs_in_their_order_either_way_round():
+    '''The part of a consistency one problem prices: `zc = z` asked for as `(zc, z)`, first.'''
+    g = (Plan(stated()) + Duplicate(N('link'), (N('mine'),), ((ZC, Z), (Y, YC)))).graph
+    assert g[N('mine')].condition.relations == (Relation(Z, ZC, Eq), Relation(YC, Y, Eq))
+    g = (Plan(stated()) + Duplicate(N('link'), (N('mine'),), ((YC, Y),))).graph
+    assert g[N('mine')].condition.relations == (Relation(YC, Y, Eq),)
+
+
+def test_duplicate_refuses_no_copy_an_odd_pair_an_unstated_pair_a_function_and_a_driver():
+    kinds = lambda op, g: [type(v) for v in refusals(op, g)]               # noqa: E731
+    assert [type(v) for v in violations(Duplicate, N('link'), ())] == [NothingDuplicated]
+    assert [type(v) for v in violations(Duplicate, N('link'), (N('c'),), ((YC, Y, X),))] \
+        == [NotAPair]
+    assert kinds(Duplicate(N('link'), (N('c'),), ((X, Y),)), stated()) == [PairNotStated]
+    assert kinds(Duplicate(N('d'), (N('c'),)), stated()) == [NotRelationalProblem]
+    driven = (Plan(linked()) + absolute.assign(N('sub'), ConstrainedMinimisation)).graph
+    assert kinds(Duplicate(N('sub'), (N('c'),)), driven) == [RelaxesDriven]
+    for v in (*violations(Duplicate, N('link'), ()),
+              *refusals(Duplicate(N('link'), (N('c'),), ((X, Y),)), stated()),
+              *refusals(Duplicate(N('sub'), (N('c'),)), driven)):
+        v.message
+    assert repr(Duplicate(N('link'), (N('a'), N('b')), ((YC, Y),))) == \
+        'duplicate(.link -> .a, .b, 1 pairs)'
 
 
 def squared_norm(*pairs):
@@ -112,29 +165,35 @@ def weighted_sum(weights, *objectives):
     return jnp.dot(weights, jnp.stack(objectives))
 
 
-def test_penalising_builds_relax_at_the_discrepancy_with_its_body():
+def test_penalising_builds_relax_at_the_discrepancy_with_its_body_and_duplicate():
+    '''φ named after the problem it goes into, not the node it relaxes.'''
     place = absolute.derived.place_at(N('sub'))
-    op = Penalising(squared_norm, (W,))(N('sub'), place, ((YC, Y),), (N('sub'),))
-    assert (op.at, op.discrepancy, op.parameters) == (Discrepancy()(N('sub')), Discrepancy()(place), (W,))
-    assert implementation_of((Plan(linked()) + op).graph[op.at]) is squared_norm
+    op = Penalising(squared_norm, (W,))(N('link'), N('sub'), place)
+    assert (op.node, op.at, op.discrepancy, op.parameters) == \
+        (N('link'), Discrepancy()(N('sub')), Discrepancy()(place), (W,))
+    assert implementation_of((Plan(stated()) + op).graph[op.at]) is squared_norm
+    copy = Penalising(squared_norm).duplicated(N('link'), (N('c'),), [(YC, Y)])
+    assert copy == Duplicate(N('link'), (N('c'),), ((YC, Y),))
     fold = WeightedScalarising(weighted_sum)(N('sub'), place)
     assert (fold.at, fold.weights, fold.weighted) == (Weighted()(N('sub')), Weights()(place), Weighted()(place))
 
 
 def test_relax_then_scalarise_minimises_the_objective_plus_the_penalty():
-    '''`x = t` held, then relaxed: `min (x − 1)² + w (x − t)²`, folded by the weights `(1, w)`,
-    is `x = (1 + w t) / (1 + w)`: 2 for `t = 3`, `w = 1`, and towards `t` as `w` grows.'''
+    '''`x = t` stated beside `min (x − 1)²`, relaxed and combined in: `min (x − 1)² + w (x − t)²`,
+    folded by the weights `(1, w)`, is `x = (1 + w t) / (1 + w)`: 2 for `t = 3`, `w = 1`, and
+    towards `t` as `w` grows.'''
     @flat.function('f')
     def bowl(x):
         return (x - 1.0) ** 2
 
-    p = flat.node('p')
-    held = RelationalCondition((Relation(flat.place('x'), flat.place('t'), Eq),),
-                               (Objective(flat.place('f'), Min),), (flat.place('x'),), (flat.place('t'),))
-    model = cx.absolute.declare(bowl, {'p': ConditionalNode(held)})
-    relax = Penalising(squared_norm)(p, flat.derived.place_at(p),
-                                     ((flat.place('x'), flat.place('t')),), (p,))
-    folded = model + relax + WeightedScalarising(weighted_sum)(p, flat.derived.place_at(p))
+    p, c = flat.node('p'), flat.node('c')
+    x, t = flat.place('x'), flat.place('t')
+    problem = RelationalCondition((), (Objective(flat.place('f'), Min),), (x,), ())
+    stated = RelationalCondition((Relation(x, t, Eq),), (), (), (t,))
+    model = cx.absolute.declare(bowl, {'p': ConditionalNode(problem), 'c': ConditionalNode(stated)})
+    relax = Penalising(squared_norm)(c, p, flat.derived.place_at(p))
+    folded = (model + relax + Combine(p, (p, c), RelationalCondition)
+              + WeightedScalarising(weighted_sum)(p, flat.derived.place_at(p)))
     assert folded.graph[p].condition.reads_outside == ()          # `t` read by φ now
     ran = folded + flat.drive(cx.ScipyMinimize())
     for w, at in ((1.0, 2.0), (3.0, 2.5)):
@@ -167,7 +226,7 @@ def test_hold_refuses_nothing_held_a_lone_zero_a_function_and_a_driver():
 def test_an_outer_loop_owns_what_was_fixed_and_holds_it_at_its_update():
     '''ALC's method of multipliers: `w` was read as fixed by `sub`'s φ; the loop owns it,
     holds `w = w⁺`, the update reading the pair, and nests `sub`.'''
-    relaxed = (Plan(linked()) + Relax(N('sub'), ((YC, Y),), N('phi'), PHI, (W,), (N('sub'),))).graph
+    relaxed = relaxed_into_sub((W,))
     op = MultiplierUpdating(squared_norm, (W,), N('loop'))(N('sub'), ((YC, Y),))
     g = (Plan(relaxed) + op).graph
     assert isinstance(op, OuterLoop) and op.update_at == Updated()(N('loop'))
@@ -185,7 +244,7 @@ def test_an_outer_loop_updates_every_unknown_it_is_handed_one_node_for_all():
     inconsistencies `q` the weight update compares against, all three the loop's, updated
     by one node reading them after its parameters and before the pairs.'''
     M, Q = V('m'), V('q')
-    relaxed = (Plan(linked()) + Relax(N('sub'), ((YC, Y),), N('phi'), PHI, (W, M), (N('sub'),))).graph
+    relaxed = relaxed_into_sub((W, M))
     op = MultiplierUpdating(squared_norm, (M, W, Q), N('loop'), (T,))(N('sub'), ((YC, Y),))
     g = (Plan(relaxed) + op).graph
     assert g[N('loop')].owns == (M, W, Q) and g.within[N('sub')] == N('loop')

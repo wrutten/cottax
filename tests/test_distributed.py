@@ -185,7 +185,7 @@ def test_atc_and_alc_fold_each_part_s_term_and_its_phi():
 def test_the_stages_come_in_the_recipes_order():
     '''R10: parts before any cut, the relaxing before the structure, the fold last.'''
     names = lambda op, model: [repr(s) for s in op._ops(model.graph)]
-    linked = ['parts', 'links', 'owning', 'combine links', 'relaxing']
+    linked = ['parts', 'links', 'owning', 'consistency', 'relaxing']
     assert names(co(), declared()) == [*linked, 'holding', 'structure']
     assert names(aso(), declared(restated=True)) == ['parts', 'structure']
     assert names(atc(), declared(terms=True)) == [*linked, 'structure', 'fold']

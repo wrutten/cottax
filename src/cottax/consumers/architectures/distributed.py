@@ -7,8 +7,10 @@ leaves, and applied as a `Composite` of its own.
 2. links       each owner linked by one `Linking` op: the top's targets of what the parts
                produce, each part's own copies of what it reads (`links`), stated, owning
                nothing; then each owner given its copies (`SetOwnsInside`)
-3. relaxing    each link condition combined into its owner, then relaxed into the problems the
-               preset names, and what the preset holds of it held
+3. relaxing    every link condition combined into one consistency `C`; `C` duplicated once per
+               problem the preset relaxes it into, each copy stating the pairs that problem
+               prices, relaxed in place and combined into it; `C` then held where the
+               preset holds it, or dropped; and what the preset holds of the penalties held
    inside      each part whose own models couple placed inside its problem by the monolithic
                architecture it is listed with (`Part.inside`, R16): one that nests nothing,
                so the parts stay boxes (SAND)
@@ -38,8 +40,8 @@ from dataclasses import field
 from typing import ClassVar
 
 from ...core import (
-    Composite, Dependencies, FunctionalNode, Graph, GraphOp, Label, Nesting, Place, SetOwnsInside,
-    Violation, in_turn, owns_inside,
+    Composite, Delete, Dependencies, FunctionalNode, Graph, GraphOp, Label, Local, Nesting, Place,
+    SetOwnsInside, Violation, in_turn, owns_inside,
 )
 from ...core.frozen import converted
 from ..surface.interface import DerivedNames
@@ -180,10 +182,15 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
 
     @abstractmethod
     def relaxations(self, own: dict[N, Pairs[V]], targets_of: dict[N, Pairs[V]]
-                    ) -> tuple[tuple[N, Pairs[V], tuple[N, ...]], ...]:
-        '''Each relaxing, in order: into which problem, which pairs, taken off which.
-        `own` is each owner's link pairs `(copy, place)`; `targets_of` the top's, per part
-        whose output it targets.'''
+                    ) -> tuple[tuple[N, Pairs[V]], ...]:
+        '''Each relaxing, in order: into which problem, the pairs of `C` it prices. `own` is
+        each owner's link pairs `(copy, place)`; `targets_of` the top's, per part whose output
+        it targets.'''
+
+    @abstractmethod
+    def held_at(self, consistency: N) -> N | None:
+        '''Where `C`, every pair held exactly, goes once relaxed: combined into that problem
+        (CO1's top), kept as it stands where it is `consistency` itself, or dropped (`None`).'''
 
     @abstractmethod
     def holding(self, own: dict[N, Pairs[V]], targets_of: dict[N, Pairs[V]],
@@ -233,19 +240,28 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
                       for p in parts}
         own.pop(self.top, None)
 
-        ops: list = [Combine(o, (o, self.linking.bound_at(o, group)), combines_as(g[o]))
-                     for o, group in groups.items()]
-        run('combine links', ops)
+        links = tuple(self.linking.bound_at(o, group) for o, group in groups.items())
+        c = links[0] if len(links) == 1 else self.linking.bound_at(self.top, {})
+        if links[1:]:
+            run('consistency', (Combine(c, links, combines_as(g[links[0]])),))
         ops, made, discrepancies = [], {}, {}
-        for into, pairs, sources in self.relaxations(own, targets_of):
-            op = self.relaxing(into, self.names.place_at(into), pairs, sources)
+        for into, pairs in (self.relaxations(own, targets_of) if links else ()):
+            copy = Local(into)(c)
+            duplicate = self.relaxing.duplicated(c, (copy,), pairs)
+            relax = self.relaxing(copy, into, self.names.place_at(into))
+            g = duplicate.apply(g)
             before = set(g.nodes)
-            after = op.apply(g)
+            after = relax.apply(g)
             new = tuple(n for n in after.nodes if n not in before)
             made[into] = (*made.get(into, ()), *new)
             discrepancies[into] = next(v for n in new for v in after[n].owns)
-            ops.append(op)
-            g = after
+            fold = Combine(into, (into, copy), combines_as(after[into]))
+            g = fold.apply(after)
+            ops += (duplicate, relax, fold)
+        if links and (at := self.held_at(c)) != c:
+            fate = (Delete((c,)) if at is None else Combine(at, (at, c), combines_as(g[at])))
+            g = fate.apply(g)
+            ops.append(fate)
         out.append(('relaxing', tuple(ops)))
         run('holding', tuple(self.relaxing.held(into, pairs) for into, pairs
                              in self.holding(own, targets_of, discrepancies)))
@@ -338,6 +354,9 @@ class ASO[N: Label, V: Place](Distributed[N, V]):
     def relaxations(self, own, targets_of):
         return ()
 
+    def held_at(self, consistency):
+        return None
+
     def holding(self, own, targets_of, discrepancies):
         return ()
 
@@ -367,13 +386,15 @@ class CO[N: Label, V: Place](Distributed[N, V]):
     linked, relaxes, part_objectives, preset = 'local', True, False, 'co'
 
     def relaxations(self, own, targets_of):
-        return tuple((d, (*own.get(d, ()), *targets_of[d]), (d, self.top)) for d in targets_of)
+        return tuple((d, (*own.get(d, ()), *targets_of[d])) for d in targets_of)
+
+    def held_at(self, consistency):
+        return self.top if self.version == 1 else None
 
     def holding(self, own, targets_of, discrepancies):
         if self.version == 2:
             return ((self.top, tuple((discrepancies[d], None) for d in targets_of)),)
-        return ((self.top, tuple(pair for d in targets_of
-                                 for pair in (*own.get(d, ()), *targets_of[d]))),)
+        return ()
 
     def placing(self, graph, parts):
         return (PartsUnderTop(self._rule(parts), self.closing, self.top,
@@ -401,8 +422,10 @@ class ATC[N: Label, V: Place](Distributed[N, V]):
 
     def relaxations(self, own, targets_of):
         every = tuple(pair for d in targets_of for pair in (*own.get(d, ()), *targets_of[d]))
-        return ((self.top, every, (self.top, *targets_of)),
-                *((d, (*own.get(d, ()), *targets_of[d]), ()) for d in targets_of))
+        return ((self.top, every), *((d, (*own.get(d, ()), *targets_of[d])) for d in targets_of))
+
+    def held_at(self, consistency):
+        return None
 
     def holding(self, own, targets_of, discrepancies):
         return ()
@@ -440,8 +463,10 @@ class ALC[N: Label, V: Place](Distributed[N, V]):
 
     def relaxations(self, own, targets_of):
         every = tuple(pair for pairs in own.values() for pair in pairs)
-        names = tuple(targets_of)
-        return ((names[0], every, tuple(own)), *((d, every, ()) for d in names[1:]))
+        return tuple((d, every) for d in targets_of)
+
+    def held_at(self, consistency):
+        return None
 
     def holding(self, own, targets_of, discrepancies):
         return ()
