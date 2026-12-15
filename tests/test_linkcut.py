@@ -1,5 +1,5 @@
 '''
-`LinkCut` (`relational/rewrites.py`), `LocalLinking` (`relational/consumers/architectures.py`)
+`StatedCut` (`relational/rewrites.py`), `LocalLinking` (`relational/consumers/architectures.py`)
 and the groups a distributed architecture links (`consumers/architectures/links.py`).
 
 The groups are asked of Sellar after the parts are built, each part built here by hand as the
@@ -19,7 +19,7 @@ from cottax.consumers.architectures.links import (                     # noqa: E
     not_produced, reads_of, targets,
 )
 from cottax.relational import (                                        # noqa: E402
-    Determine, Eq, FixedPointCut, LinkCut, Relation, Undetermine,
+    Determine, Eq, FixedPointCut, Relation, StatedCut, Undetermine,
 )
 from cottax.relational.consumers.architectures import LocalLinking     # noqa: E402
 from cottax.relational.rewrites import CutTwice, NothingCut            # noqa: E402
@@ -53,20 +53,28 @@ def as_sets(group):
 
 # ---------------------------------------------------------------- the op
 
-def test_a_link_cut_is_a_fixed_point_cut_s_graph_under_its_own_name():
+def test_a_stated_cut_is_a_fixed_point_cut_s_graph_but_for_who_owns_the_copies():
+    '''The same cuts and the same relations, `copy = place`; the stated one owns nothing, so
+    the copies are no node's until they are handed on.'''
     cuts = (Cut(y2, (D1_NODE, F2_NODE), Local(SYSTEM)), Cut(y1, (D2_NODE, F1_NODE), Local(SYSTEM)))
-    link, closure = LinkCut(cuts, Local(SYSTEM)(SYSTEM)), FixedPointCut(cuts, Local(SYSTEM)(SYSTEM))
-    assert link.apply(sellar().graph) == closure.apply(sellar().graph)
-    assert repr(link) == repr(closure).replace('fixed_point_cut', 'link_cut')
-    assert repr(link).startswith('link_cut(')
+    at = Local(SYSTEM)(SYSTEM)
+    stated, closure = (op(cuts, at).apply(sellar().graph) for op in (StatedCut, FixedPointCut))
+    assert stated[at].condition.relations == closure[at].condition.relations
+    copies = (Local(SYSTEM)(y2), Local(SYSTEM)(y1))
+    assert stated[at].owns_inside == () and closure[at].owns_inside == copies
+    rest = lambda g: {v: r for v, r in g.readers.items() if v not in copies}     # noqa: E731
+    assert rest(stated) == rest(closure)
+    assert all(set(stated.readers[c]) == {*closure.readers[c], at} for c in copies)   # it reads them
+    spelled = repr(FixedPointCut(cuts, at)).replace('fixed_point_cut', 'stated_cut')
+    assert repr(StatedCut(cuts, at)) == spelled
 
 
-def test_a_link_cut_refuses_as_a_closure_does_in_its_own_words():
+def test_a_stated_cut_refuses_as_a_closure_does_in_its_own_words():
     cut = Cut(y2, (D1_NODE,), Local(SYSTEM))
-    (nothing,) = violations(LinkCut, (), SYSTEM)
-    (twice,)   = violations(LinkCut, (cut, cut), SYSTEM)
-    assert isinstance(nothing, NothingCut) and nothing.message == 'link_cut(): nothing cut'
-    assert isinstance(twice, CutTwice) and 'cut twice in one link' in twice.message
+    (nothing,) = violations(StatedCut, (), SYSTEM)
+    (twice,)   = violations(StatedCut, (cut, cut), SYSTEM)
+    assert isinstance(nothing, NothingCut) and nothing.message == 'stated_cut(): nothing cut'
+    assert isinstance(twice, CutTwice) and 'cut twice in one statement' in twice.message
     with pytest.raises(ValueError, match='cut twice in one closure'):
         FixedPointCut((cut, cut), SYSTEM)
 
@@ -83,10 +91,9 @@ def test_local_linking_names_the_copies_and_the_link_after_the_owner():
     assert one.at == LINK.bound_at(SUBPROBLEM_1, {}) == Local(SUBPROBLEM_1)(SUBPROBLEM_1)
     assert str(one.copies[0]) != str(two.copies[0]) and one.at != two.at
     assert g[one.at].condition.relations == (Relation(Local(SUBPROBLEM_1)(z1), z1, Eq),)
-    assert g[one.at].owns == one.copies
-    owner = Dependencies.of(g).owner
-    assert owner[Local(SUBPROBLEM_2)(z1)] == two.at
-    assert set(g.readers[Local(SUBPROBLEM_1)(z1)]) == {D1_NODE}
+    assert g[one.at].owns == ()
+    assert Local(SUBPROBLEM_2)(z1) not in Dependencies.of(g).owner        # no node's, yet
+    assert set(g.readers[Local(SUBPROBLEM_1)(z1)]) == {D1_NODE, one.at}
     assert repr(LINK) == 'local_linking()'
 
 
@@ -134,8 +141,8 @@ def test_co_links_the_recipe_s_cuts(co_parts):
     for owner, group in ((SYSTEM, top), *own.items()):
         g = LINK(owner, group).apply(g)
     for owner, group in ((SYSTEM, top), *own.items()):
-        for v, readers in group.items():
-            assert set(g.readers[Local(owner)(v)]) == set(readers)
+        for v, readers in group.items():       # and the link stating the copy, which owns nothing
+            assert set(g.readers[Local(owner)(v)]) == {*readers, LINK.bound_at(owner, group)}
 
 
 def test_atc_links_the_recipe_s_cuts(atc_parts):

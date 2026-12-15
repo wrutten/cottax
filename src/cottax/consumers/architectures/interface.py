@@ -110,8 +110,9 @@ class Linking[N: Label, V: Place](Frozen, Choice):
     '''
     How a problem is linked to what it does not own: the op giving `owner` its own copy of
     each place in a group, read in place of the place by the readers the group names, and a
-    condition holding each copy to its place -- one the preset combines into `owner`, to be
-    held or relaxed. (i.e. conventionally a link cut, the copies named after `owner`)
+    condition stating each copy equal to its place, determining nothing. The preset hands the
+    copies to `owner` and combines the condition into it, to be held or relaxed. (i.e.
+    conventionally a stated cut, the copies named after `owner`)
 
     Handed in as:
 
@@ -124,7 +125,7 @@ class Linking[N: Label, V: Place](Frozen, Choice):
 
     @abstractmethod
     def bound_at(self, owner: N, group: ToCut[N, V]) -> N:
-        '''Where that op binds the condition holding the copies to their places.'''
+        '''Where that op binds the condition stating the copies equal to their places.'''
 
 
 class Relaxing[N: Label, V: Place](Frozen, Choice):

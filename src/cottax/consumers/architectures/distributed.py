@@ -5,7 +5,8 @@ leaves, and applied as a `Composite` of its own.
 
 1. parts       each part built as a problem, the top left the remainder (`parts.built`)
 2. links       each owner linked by one `Linking` op: the top's targets of what the parts
-               produce, each part's own copies of what it reads (`links`)
+               produce, each part's own copies of what it reads (`links`), stated, owning
+               nothing; then each owner given its copies (`SetOwnsInside`)
 3. relaxing    each link condition combined into its owner, then relaxed into the problems the
                preset names, and what the preset holds of it held
    inside      each part whose own models couple placed inside its problem by the monolithic
@@ -37,8 +38,8 @@ from dataclasses import field
 from typing import ClassVar
 
 from ...core import (
-    Composite, Dependencies, FunctionalNode, Graph, GraphOp, Label, Nesting, Place, Violation,
-    in_turn,
+    Composite, Dependencies, FunctionalNode, Graph, GraphOp, Label, Nesting, Place, SetOwnsInside,
+    Violation, in_turn, owns_inside,
 )
 from ...core.frozen import converted
 from ..surface.interface import DerivedNames
@@ -226,6 +227,8 @@ class Distributed[N: Label, V: Place](Composite[N, V]):
         groups, by_part = self.links(g, parts)
         run('links', tuple(self.linking(o, group) for o, group in groups.items()))
         own = {o: self._pairs(g, self.linking.bound_at(o, group)) for o, group in groups.items()}
+        run('owning', tuple(SetOwnsInside(o, (*owns_inside(g[o]), *(c for c, _ in own[o])))
+                            for o in groups))
         targets_of = {p.name: tuple(pair for pair in own.get(self.top, ()) if pair[1] in by_part[p.name])
                       for p in parts}
         own.pop(self.top, None)

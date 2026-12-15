@@ -9,7 +9,7 @@ relational_condition             (Rel / Eq / Le, Relation, Sense / Min / Max, Ob
  \/            \/             \/
 rewrites      programme      classification   (rewrites: Determine / Undetermine,
                               ||               FixedPointCut, cuts closed by a problem,
-                              ||               LinkCut, cuts held to their places by one,
+                              ||               StatedCut, cuts stated, owning nothing,     
                               ||               Relax, relations minimised instead of held,
                               ||               Hold, relations held besides, Scalarise,
                               ||               objectives folded into one, and OuterLoop,
@@ -33,7 +33,7 @@ from .classification import (
     is_unconstrained_optimise,
 )
 from .rewrites import (
-    Determine, FixedPointCut, Hold, LinkCut, OuterLoop, Relax, Scalarise, Undetermine,
+    Determine, FixedPointCut, Hold, OuterLoop, Relax, Scalarise, StatedCut, Undetermine,
 )
 from .programme import Programme, Scaling, programme
 
@@ -42,7 +42,7 @@ __all__ = [
     'is_constrained_optimise', 'is_equalities', 'is_feasibility', 'is_fixed_point',
     'is_multi_objective', 'is_optimise', 'is_root_find',
     'is_unconstrained_optimise',
-    'Determine', 'Undetermine', 'FixedPointCut', 'LinkCut', 'Relax', 'Hold', 'Scalarise',
+    'Determine', 'Undetermine', 'FixedPointCut', 'StatedCut', 'Relax', 'Hold', 'Scalarise',
     'OuterLoop',
     'Programme', 'Scaling', 'programme',
 ]

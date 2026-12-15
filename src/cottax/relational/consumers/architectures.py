@@ -1,6 +1,6 @@
 '''Registers how an architecture places a relational condition (`ModelReading`), with why one
 is no implicit model; offers its closing, `FixedPointClosing`, each group of cuts closed by a
-`FixedPointCut`; its linking, `LocalLinking`, each group linked by a `LinkCut` to copies
+`FixedPointCut`; its linking, `LocalLinking`, each group linked by a `StatedCut` to copies
 named after their owner; its relaxing, `Penalising`, a penalty body handed in and built by `Relax`;
 its updating, `MultiplierUpdating`, an update body handed in and built by `OuterLoop`; its
 scalarising, `WeightedScalarising`, a fold body handed in and built by `Scalarise`; and its
@@ -17,7 +17,7 @@ from ...consumers.architectures.interface_types import At
 from ..classification import is_equalities
 from ..mints import Discrepancy, Updated, Weighted, Weights
 from ..relational_condition import RelationalCondition
-from ..rewrites import FixedPointCut, Hold, LinkCut, OuterLoop, Relax, Scalarise
+from ..rewrites import FixedPointCut, Hold, OuterLoop, Relax, Scalarise, StatedCut
 
 
 @answers(RelationalCondition)
@@ -76,12 +76,12 @@ class FixedPointClosing[N: Label, V: Place](Closing[N, V]):
 
 @choice(Linking)
 class LocalLinking[N: Label, V: Place](Linking[N, V]):
-    '''Each group linked as one `LinkCut`: the owner's copy of a place is `^local[<owner>].<place>`,
-    and the condition holding the copies is bound at `^local[<owner>].<owner>`, so two owners'
+    '''Each group linked as one `StatedCut`: the owner's copy of a place is `^local[<owner>].<place>`,
+    and the condition stating the copies is bound at `^local[<owner>].<owner>`, so two owners'
     copies of one place, and their links, never share a name.'''
 
-    def __call__(self, owner: N, group: ToCut[N, V]) -> LinkCut[N, V]:
-        return LinkCut(tuple(Cut(var, readers, Local(owner)) for var, readers in group.items()),
+    def __call__(self, owner: N, group: ToCut[N, V]) -> StatedCut[N, V]:
+        return StatedCut(tuple(Cut(var, readers, Local(owner)) for var, readers in group.items()),
                        self.bound_at(owner, group))
 
     def bound_at(self, owner: N, group: ToCut[N, V]) -> N:

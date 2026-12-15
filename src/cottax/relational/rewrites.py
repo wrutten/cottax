@@ -1,11 +1,13 @@
 '''The rewrites on a relational condition: `Determine` and `Undetermine`, which name and drop
-its unknowns; `FixedPointCut`, cuts closed by a problem on their copies, and `LinkCut`, cuts
-held to their places by one; `Relax`, relations minimised instead of held, and `Hold`,
+its unknowns; `FixedPointCut`, cuts closed by a problem on their copies, and `StatedCut`, cuts
+stated by a condition determining nothing; `Relax`, relations minimised instead of held, and `Hold`,
 relations a problem holds besides; `Scalarise`, a problem's objectives folded into one; and
 `OuterLoop`, places held fixed made the unknowns of a fixed point around a problem.'''
 
 import dataclasses
+from abc import abstractmethod
 from collections.abc import Iterator, Sequence
+from typing import ClassVar
 
 from ..core import (
     Composite, ConditionalNode, Cut, FunctionalNode, GraphOp, Insert, Label, Graph, Nest, Place,
@@ -62,7 +64,7 @@ class Undetermine[N: Label, V: Place](SetOwnsInside[N, V]):
 
 # ---------------------------------------------------------------- cut, closed
 
-def check_cuts(op: 'FixedPointCut') -> Iterator[Violation]:
+def check_cuts(op: '_Cuts') -> Iterator[Violation]:
     '''Something is cut, and no variable twice: two copies of one place would assume two
     values for it.'''
     if not op.cuts:
@@ -72,18 +74,18 @@ def check_cuts(op: 'FixedPointCut') -> Iterator[Violation]:
         yield CutTwice(dupes, op.made)
 
 
-class FixedPointCut[N: Label, V: Place](Composite[N, V]):
-    '''
-    Several cuts and the problem that determines every copy they mint: `^copy.x = x` per
-    cut, so the condition *is* the next iterate and the loop is re-closed through it.
-    '''
+class _Cuts[N: Label, V: Place](Composite[N, V]):
+    '''Several cuts and the condition at `at` stating `copy = place` per cut: what the two
+    finals say of the copies is the condition's `definition`.'''
 
     cuts : tuple[Cut[N, V], ...]
     at   : N
-    '''Where the problem closing the cuts is bound -- a binding of its own.'''
+    '''Where the condition stating the cuts is bound -- a binding of its own.'''
 
     checks = (check_cuts,)
-    spelled, made = 'fixed_point_cut', 'closure'     # how a refusal names the op and its node
+    spelled : ClassVar[str]
+    made    : ClassVar[str]
+    '''How a refusal names the op, and its node.'''
 
     @property
     def vars(self) -> tuple[V, ...]:
@@ -96,13 +98,14 @@ class FixedPointCut[N: Label, V: Place](Composite[N, V]):
         return tuple(c.copy for c in self.cuts)
 
     @property
+    def relations(self) -> tuple[Relation[V], ...]:
+        '''One relation per cut, `copy = place`, paired by the order the cuts were given.'''
+        return tuple(Relation(m, v, Eq) for m, v in zip(self.copies, self.vars))
+
+    @property
+    @abstractmethod
     def definition(self) -> ConditionalNode[V]:
-        '''One relation per cut, paired by the order the cuts were given.'''
-        return ConditionalNode(RelationalCondition(
-            relations  = tuple(Relation(m, v, Eq) for m, v in zip(self.copies, self.vars)),
-            objectives = (),
-            owns_inside = self.copies, reads_outside=(),
-        ))
+        '''The condition node stating the cuts.'''
 
     def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
         return (*self.cuts, Insert({self.at: self.definition}))
@@ -112,16 +115,34 @@ class FixedPointCut[N: Label, V: Place](Composite[N, V]):
         return f'{self.spelled}({cut} @ {self.at})'
 
 
-class LinkCut[N: Label, V: Place](FixedPointCut[N, V]):
+class FixedPointCut[N: Label, V: Place](_Cuts[N, V]):
     '''
-    Several cuts linking problems: the readers given read a copy of each place, and a
-    condition at `at` holds `copy = place` per cut, owning the copies -- `FixedPointCut`'s
-    graph, read as a link. The condition is no closure: the preset combines it into the
-    problem the copies belong to, where it is held (a target, CO1) or relaxed by `Relax`
-    (CO2, ATC, ALC). Its own name, so a plan says which of the two it records.
+    Several cuts and the problem that determines every copy they mint: `^copy.x = x` per
+    cut, so the condition *is* the next iterate and the loop is re-closed through it.
     '''
 
-    spelled, made = 'link_cut', 'link'
+    spelled, made = 'fixed_point_cut', 'closure'
+
+    @property
+    def definition(self) -> ConditionalNode[V]:
+        return ConditionalNode(RelationalCondition(relations=self.relations, objectives=(),
+                                                   owns_inside=self.copies, reads_outside=()))
+
+
+class StatedCut[N: Label, V: Place](_Cuts[N, V]):
+    '''
+    Several cuts, stated: the readers given read a copy of each place, and a condition at
+    `at` states `copy = place` per cut, determining nothing -- the paper's `Cut`. What the
+    copies belong to is said after (`SetOwnsInside`); the condition is held there or relaxed
+    (`Relax`). A distributed preset's links (CO, ATC, ALC).
+    '''
+
+    spelled, made = 'stated_cut', 'statement'
+
+    @property
+    def definition(self) -> ConditionalNode[V]:
+        return ConditionalNode(RelationalCondition(relations=self.relations, objectives=(),
+                                                   owns_inside=(), reads_outside=()))
 
 
 # ---------------------------------------------------------------- relations, relaxed
