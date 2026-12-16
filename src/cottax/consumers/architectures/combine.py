@@ -11,12 +11,13 @@ from ...core import (
     Composite, ConditionalNode, Delete, GraphOp, Insert, Label, Graph, Place, Replace, Violation,
     drivers_in,
 )
-from ...core.plan.primitive_ops import Nest, Stranded, Unnest
+from ...core.plan.primitive_ops import Nest, Unnest
 from ...core.frozen import answer_for_class
 from ...core.maths.graph import NameTaken
 from .interface import ModelReading
 from .refusals import (
     CarriesAttributes, FoldsDriven, NodeTwice, NotAddable, NotOfKind, NothingToCombine,
+    NestedInFold, ParentsDiffer,
 )
 
 
@@ -70,12 +71,21 @@ def check_lands_on_its_own(op: 'Combine', graph: Graph) -> Iterator[Violation]:
 
 def check_fold_keeps_nesting_whole[N: Label](op: 'Combine', g: Graph[N, Place]
                                             ) -> Iterator[Violation]:
-    '''No folded node is nested in `at` or holds `at` nested: the fold would answer a problem
-    inside its own iteration. A pair with one end outside the fold is carried to `at`
-    instead, and a pair between two nodes folded away goes with them.'''
-    if broken := [(i, o) for i, o in g.within.items()
-                  if i in op.nodes and o in op.nodes and op.at in (i, o)]:
-        yield Stranded(tuple(i for i, _ in broken), tuple(o for _, o in broken))
+    '''No nesting has both ends among the folded nodes: the fold would answer a problem
+    inside its own iteration, and the nesting would be lost -- `Unnest` it first.'''
+    if broken := [(i, o) for i, o in g.within.items() if i in op.nodes and o in op.nodes]:
+        yield NestedInFold(tuple(i for i, _ in broken), tuple(o for _, o in broken))
+
+
+def check_parents_alike[N: Label](op: 'Combine', g: Graph[N, Place]) -> Iterator[Violation]:
+    '''The folded nodes are nested in nothing, or all in one parent: the fold takes their
+    place there. One parent for some and not the others would nest the others in it, a
+    decision of its own. A nesting among the folded nodes is `check_fold_keeps_nesting_whole`'s.'''
+    parents = tuple(g.within.get(n) for n in op.nodes)
+    if any(p in op.nodes for p in parents):
+        return
+    if len(set(parents)) > 1:
+        yield ParentsDiffer(tuple(op.nodes), parents)
 
 
 class Combine[N: Label, V: Place](Composite[N, V]):
@@ -97,7 +107,7 @@ class Combine[N: Label, V: Place](Composite[N, V]):
 
     checks = (check_nodes,)
     checks_graph = (check_folds_one_kind, check_folds_no_attributes, check_folds_undriven,
-                    check_lands_on_its_own, check_fold_keeps_nesting_whole)
+                    check_lands_on_its_own, check_fold_keeps_nesting_whole, check_parents_alike)
 
     def definition(self, graph: Graph[N, V]) -> ConditionalNode[V]:
         '''The node holding the join of the folded conditions, in the order given.'''
@@ -107,19 +117,17 @@ class Combine[N: Label, V: Place](Composite[N, V]):
     def _ops(self, graph: Graph[N, V]) -> tuple[GraphOp[N, V], ...]:
         '''The folded nodes but `at` deleted, their pairs with both ends among them gone too;
         then the fold, read off `graph` before, replaced at `at`, or inserted where `at` is new.
-        A nesting a node folded away has with a node outside the fold moves to `at`: what was
-        nested in it is nested in `at`, and what it was nested in holds `at`. Where that gives
-        `at` a second parent, `Nest` refuses (`AlreadyNested`).'''
+        What was nested in a node folded away is nested in `at`; the parent all the folded
+        nodes share (`check_parents_alike`) holds `at`.'''
         fold = self.definition(graph)
         placed = (Replace({self.at: fold}) if self.at in graph
                   else Insert({self.at: fold}))
         gone = tuple(n for n in self.nodes if n != self.at)
-        children = tuple(i for i, o in graph.within.items() if o in gone and i not in self.nodes)
-        nested = tuple(n for n in gone if n in graph.within and graph.within[n] not in self.nodes)
-        parents = tuple(dict.fromkeys(graph.within[n] for n in nested
-                                      if graph.within.get(self.at) != graph.within[n]))
-        return (*(Unnest(i) for i in (*children, *nested)), Delete(gone), placed,
-                *(Nest(i, self.at) for i in children), *(Nest(self.at, p) for p in parents))
+        children = tuple(i for i, o in graph.within.items() if o in gone)
+        parent = () if self.at in graph else tuple(graph.within[n] for n in gone[:1] if n in graph.within)
+        return (*(Unnest(n) for n in (*children, *(n for n in gone if n in graph.within))),
+                Delete(gone), placed,
+                *(Nest(i, self.at) for i in children), *(Nest(self.at, p) for p in parent))
 
     def __repr__(self) -> str:
         return f'combine({self.at} <- {", ".join(str(n) for n in self.nodes)})'

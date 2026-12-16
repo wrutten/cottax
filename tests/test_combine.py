@@ -17,7 +17,8 @@ from graphs import refusals
 from cottax.consumers.architectures import Combine
 from cottax.consumers.architectures.interface import ModelReading
 from cottax.consumers.architectures.refusals import (
-    CarriesAttributes, FoldsDriven, NodeTwice, NotAddable, NotOfKind, NothingToCombine,
+    CarriesAttributes, FoldsDriven, NestedInFold, NodeTwice, NotAddable, NotOfKind,
+    NothingToCombine, ParentsDiffer,
 )
 from cottax.core import (
     Condition, ConditionalNode, Delete, Executable,
@@ -27,7 +28,6 @@ from cottax.core.conditional import Driver, DriverFamily
 from cottax.core.frozen import OrderedMap, answers
 from cottax.core.maths.definition import ReadsOwn
 from cottax.core.plan.edit import NameTaken
-from cottax.core.plan.primitive_ops import Stranded
 
 
 # ---------------------------------------------------------------- a toy place and kind
@@ -129,25 +129,32 @@ def test_a_fold_is_generic_in_the_place_and_in_the_kind():
         Combine(a, (a, t), States).apply(g)
 
 
-def test_a_fold_carries_the_nesting_of_what_it_folds_away():
-    '''A node folded away hands its nesting to the fold: what was nested in it is nested in
-    `at`, and what it was nested in holds `at`. A second parent for `at` is `Nest`'s refusal,
-    and folding a node into its own outer (or inner) is refused as losing that nesting.'''
+def test_a_fold_keeps_the_nesting_it_finds_and_decides_none():
+    """What was nested in a folded node is nested in the fold, and the fold sits where the
+    folded nodes all sit. Folded nodes nested apart, or one nested in another, are refused:
+    each would be a nesting decided by the fold -- `Nest` or `Unnest` them first."""
     a, b, s, p, q, t = map(Word, ('a', 'b', 's', 'p', 'q', 't'))
     defs = {a: states(['y'], ['x']), b: states(['z'], ['w']), s: states(['u'], ['v']),
             p: states(['m'], ['n']), q: states(['k'], ['l'])}
-    assert dict(Combine(a, (a, b), States).apply(G(defs, {s: b})).within) == {s: a}
-    assert dict(Combine(t, (a, b), States).apply(G(defs, {s: b})).within) == {s: t}
-    assert dict(Combine(a, (a, b), States).apply(G(defs, {b: p})).within) == {a: p}
-    assert dict(Combine(t, (a, b), States).apply(G(defs, {a: p, b: p})).within) == {t: p}
-    assert dict(Combine(a, (a, b), States).apply(G(defs, {a: p, b: p, s: b})).within) == {a: p, s: a}
-    with pytest.raises(ValueError, match='nesting it somewhere else'):
-        Combine(a, (a, b), States).apply(G(defs, {a: p, b: q}))
-    with pytest.raises(ValueError, match='nesting it somewhere else'):
-        Combine(t, (a, b), States).apply(G(defs, {a: p, b: q}))
-    assert [type(v) for v in refusals(Combine(a, (a, b), States), G(defs, {b: a}))] == [Stranded]
-    assert [type(v) for v in refusals(Combine(a, (a, b), States), G(defs, {a: b}))] == [Stranded]
-    assert dict(Combine(t, (a, b, s), States).apply(G(defs, {s: b})).within) == {}  # both ends go
+    def within(at, nodes, nesting):
+        return dict(Combine(at, nodes, States).apply(G(defs, nesting)).within)
+    def refused(at, nodes, nesting):
+        return [type(v) for v in refusals(Combine(at, nodes, States), G(defs, nesting))]
+
+    assert within(a, (a, b), {}) == {}
+    assert within(a, (a, b), {s: b}) == {s: a}                    # a child is carried
+    assert within(t, (a, b), {s: b}) == {s: t}
+    assert within(a, (a, b), {a: p, b: p}) == {a: p}              # one parent: the fold's
+    assert within(t, (a, b), {a: p, b: p}) == {t: p}
+    assert within(a, (a, b), {a: p, b: p, s: b}) == {a: p, s: a}
+
+    assert refused(a, (a, b), {b: p}) == [ParentsDiffer]          # nesting `a` in `p` is a decision
+    assert refused(a, (a, b), {a: p}) == [ParentsDiffer]          # ... and so is nesting `b`
+    assert refused(t, (a, b), {a: p}) == [ParentsDiffer]
+    assert refused(a, (a, b), {a: p, b: q}) == [ParentsDiffer]
+    assert refused(a, (a, b), {b: a}) == [NestedInFold]           # the fold inside itself
+    assert refused(a, (a, b), {a: b}) == [NestedInFold]
+    assert refused(t, (a, b, s), {s: b}) == [NestedInFold]        # not dropped quietly either
 
 
 def test_a_fold_is_asked_of_its_result_and_never_of_a_step_toward_it():
@@ -197,6 +204,6 @@ def test_every_refusal_of_a_fold_has_wording():
     assert kinds(refusals(Combine(a, (a, b), States), g)) == [NotOfKind]
     assert kinds(refusals(Combine(b, (a, t), States), g)) == [NameTaken]
     cyc = G({a: states(['y'], ['x']), b: toy(['x'], ['y']), c: states(['x'], ['z'])}, {a: c})
-    assert kinds(refusals(Combine(t, (a, b), States), cyc)) == [NotOfKind]   # `a in c` carried
-    assert kinds(refusals(Combine(c, (c, a), States), cyc)) == [Stranded]    # `a` folded into its own outer
-    assert kinds(refusals(Combine(t, (c, a), States), cyc)) == [ReadsOwn]   # the join's own refusal
+    assert kinds(refusals(Combine(t, (a, b), States), cyc)) == [NotOfKind, ParentsDiffer]
+    assert kinds(refusals(Combine(t, (c, a), States), cyc)) == [NestedInFold]
+    assert kinds(refusals(Combine(t, (c, a), States), G(dict(cyc.definitions)))) == [ReadsOwn]   # the join's own refusal

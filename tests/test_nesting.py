@@ -264,11 +264,13 @@ def test_a_subgraph_is_the_induced_one_and_a_delete_may_not_strand(nested):
         Executable.prove(severed)
 
 
-def test_combining_both_ends_folds_the_nesting_away(nested):
-    # As deleting both ends together is fine: the pair goes with the problems it
-    # related, and nothing is left dangling. One end alone is `check_delete_keeps_nesting_whole`'s refusal.
-    op   = Combine(PROBLEM(n('both')), (n('opt'), n('mda')), RelationalCondition)
-    both = (Plan(nested) + op).graph
+def test_combining_both_ends_asks_for_the_unnest_first(nested):
+    # Unlike deleting both ends, a fold keeps the problems the pair related, as one: the
+    # nesting would be lost, not gone with them. So it is undone explicitly first.
+    op = Combine(PROBLEM(n('both')), (n('opt'), n('mda')), RelationalCondition)
+    with pytest.raises(ValueError, match='both ends in the fold'):
+        Plan(nested) + op
+    both = (Plan(nested) + Unnest(n('mda')) + op).graph
     assert dict(both.within) == {} and op.at in both
 
 

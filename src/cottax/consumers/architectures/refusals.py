@@ -92,6 +92,20 @@ class FoldsDriven(Violation):
     template = ('{nodes} carry a driver: which algorithm answers a join is not read off the two, '
                 'so a fold is of conditions -- `Undrive` them, combine, then drive the fold')
 
+class NestedInFold(Violation):
+    inner : tuple
+    outer : tuple
+    error    = ValueError
+    template = ('combine(): {inner!r} in {outer!r} has both ends in the fold, which would lose '
+                'that nesting -- `Unnest` it first')
+
+class ParentsDiffer(Violation):
+    nodes   : tuple
+    parents : tuple
+    error    = ValueError
+    template = ('combine(): {nodes!r} are nested in {parents!r} (None: in nothing), and a fold '
+                'is nested where all of them are -- `Nest` or `Unnest` them alike first')
+
 
 class OrderMismatch(Violation):
     order : tuple
@@ -302,7 +316,7 @@ class PartNestsInside(Violation):
 
 
 __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'NestedAlready', 'ClosuresCollide',
-           'NothingToCombine', 'NodeTwice', 'NotAddable', 'NotOfKind', 'CarriesAttributes', 'FoldsDriven',
+           'NothingToCombine', 'NodeTwice', 'NotAddable', 'NotOfKind', 'CarriesAttributes', 'FoldsDriven', 'NestedInFold', 'ParentsDiffer',
            'OrderMismatch', 'CycleTooLarge', 'KeyRepeats', 'NoRule', 'SeveralRules',
            'NotInGraph', 'TopClaimed', 'ClaimedTwice', 'ListedAsWrongKind', 'PartNameTaken',
            'PartNested', 'UnknownOwnedElsewhere', 'PartHasObjective', 'LocalInTop',
