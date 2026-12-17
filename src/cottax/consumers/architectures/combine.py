@@ -1,9 +1,9 @@
 '''
 `Combine`: several condition nodes folded into one, by the join their condition's kind
 answers (`ModelReading.join`). An architecture's fold, and a study's by hand; not core's,
-since what joins two conditions is said by the language that states them. `Split`, its
-inverse on a requirement nested nowhere: what it states over some places taken to a node of
-its own, by the kind's split (`ModelReading.split`).
+since what joins two conditions is said by the language that states them. Its inverses on a
+requirement nested nowhere, by the pieces its kind takes it apart into (`ModelReading.atoms`):
+`Split`, a node per piece; `Extract`, the pieces over some places taken to a node of their own.
 '''
 
 from collections.abc import Collection, Iterator
@@ -17,10 +17,12 @@ from ...core.plan.primitive_ops import Nest, Unnest
 from ...core.frozen import answer_for_class
 from ...core.maths.graph import NameTaken
 from .interface import ModelReading
+from .interface_types import Atom
 from .refusals import (
     CarriesAttributes, FoldsDriven, LeavesNothing, NodeTwice, NotAddable, NotOfKind,
-    NotReadInside, NotSplittable, NothingSplit, NothingToCombine, NestedInFold, ParentsDiffer,
-    PlaceTwice, SplitsCarrying, SplitsDetermined, SplitsNested, SplitsOtherKind,
+    NotReadInside, NotSplittable, NothingExtracted, NothingToCombine, NothingToSplit,
+    NestedInFold, ParentsDiffer, PlaceTwice, SplitsCarrying, SplitsDetermined, SplitsNested,
+    SplitsNoCondition, Straddles,
 )
 
 
@@ -136,89 +138,116 @@ class Combine[N: Label, V: Place](Composite[N, V]):
         return f'combine({self.at} <- {", ".join(str(n) for n in self.nodes)})'
 
 
-# ---------------------------------------------------------------- the inverse: a split
+# ---------------------------------------------------------------- the inverse: taken apart
 
 
-def split_of(kind: type):
-    '''The split `kind`'s `ModelReading` answers, `None` for a kind no split takes apart or
-    answered by none.'''
-    reading = answer_for_class(ModelReading, kind, None)
-    return None if reading is None else reading.split
+def atoms_reading(node: object) -> ModelReading | None:
+    '''The reading of `node`'s condition where it answers `atoms`; `None` otherwise.'''
+    if not isinstance(node, ConditionalNode):
+        return None
+    reading = answer_for_class(ModelReading, type(node.condition), None)
+    return reading if reading is not None and reading.atoms is not None else None
 
 
-def check_split(op: 'Split') -> Iterator[Violation]:
-    '''Some place, none twice, of a kind that splits.'''
-    if not op.places:
-        yield NothingSplit()
-    if len(set(op.places)) != len(op.places):
-        yield PlaceTwice(tuple(op.places))
-    if split_of(op.kind) is None:
-        yield NotSplittable(op.kind.__name__)
-
-
-def _split[N: Label](op: 'Split', graph: Graph[N, Place]) -> ConditionalNode | None:
-    '''The node split, where it is a condition node of the declared kind.'''
-    node = graph[op.node]
-    return node if isinstance(node, ConditionalNode) and isinstance(node.condition, op.kind) else None
-
-
-def check_splits_its_kind(op: 'Split', graph: Graph) -> Iterator[Violation]:
-    '''The node is a condition node whose condition is of the declared kind, so the kind's
-    split takes it apart.'''
-    if _split(op, graph) is None:
-        node = graph[op.node]
-        found = node.condition if isinstance(node, ConditionalNode) else node
-        yield SplitsOtherKind(op.node, op.kind.__name__, type(found).__name__)
-
-
-def check_splits_bare(op: 'Split', graph: Graph) -> Iterator[Violation]:
-    '''The node carries no driver and no attribute: which side would carry it is not read
-    off the node.'''
-    if (node := _split(op, graph)) is None:
+def check_taken_apart[N: Label](op: 'Split | Extract', g: Graph[N, Place]) -> Iterator[Violation]:
+    '''The node is a bare condition node of a kind taken apart, determining nothing and no
+    end of a nesting: no piece is decided a driver, an attribute, an unknown or a nesting.'''
+    node = g[op.node]
+    if not isinstance(node, ConditionalNode):
+        yield SplitsNoCondition(op.node, type(node).__name__)
         return
-    carried = (*(('a driver',) if node.driver is not None else ()),
-               *(k.__name__ for k in node.attributes))
-    if carried:
+    if atoms_reading(node) is None:
+        yield NotSplittable(op.node, type(node.condition).__name__)
+    if carried := (*(('a driver',) if node.driver is not None else ()),
+                   *(k.__name__ for k in node.attributes)):
         yield SplitsCarrying(op.node, carried)
-
-
-def check_splits_undetermined(op: 'Split', graph: Graph) -> Iterator[Violation]:
-    '''The node determines nothing: a split moves relations and objectives, never an
-    unknown.'''
-    if (node := _split(op, graph)) is not None and (unknowns := owns_inside(node)):
+    if unknowns := owns_inside(node):
         yield SplitsDetermined(op.node, unknowns)
-
-
-def check_splits_unnested[N: Label](op: 'Split', g: Graph[N, Place]) -> Iterator[Violation]:
-    '''The node is no end of a nesting: a split decides none.'''
     if pairs := tuple((i, o) for i, o in g.within.items() if op.node in (i, o)):
         yield SplitsNested(op.node, pairs)
 
 
-def check_split_places_read(op: 'Split', graph: Graph) -> Iterator[Violation]:
-    '''Every place is one the node reads inside, and some place it reads inside is left.'''
-    if (node := _split(op, graph)) is None:
+def _atoms(op: 'Split | Extract', graph: Graph) -> tuple | None:
+    '''The node's pieces where it is taken apart at all; `None` where `check_taken_apart`
+    refuses it.'''
+    node = graph[op.node]
+    if (reading := atoms_reading(node)) is None or owns_inside(node):
+        return None
+    return reading.atoms(node.condition)
+
+
+def check_several_atoms(op: 'Split', graph: Graph) -> Iterator[Violation]:
+    '''The node states more than one piece, each named where nothing is bound.'''
+    if (atoms := _atoms(op, graph)) is None:
         return
-    if unread := tuple(p for p in op.places if p not in node.reads_inside):
+    if len(atoms) < 2:
+        yield NothingToSplit(op.node)
+    for i in range(len(atoms)):
+        if (name := Atom(i)(op.node)) in graph.definitions:
+            yield NameTaken(name)
+
+
+class Split[N: Label, V: Place](Composite[N, V]):
+    '''
+    A condition node taken apart into its pieces, each its own node at `^atom[<i>].<node>`,
+    in the order its language gives them (`ModelReading.atoms`), the node gone. `Combine`
+    folds them back as wanted; folding every one, in order, states what the node did. A
+    problem is taken apart undetermined, `Undetermine` first and the pieces determined
+    after, so no unknown changes owner; a node nested nowhere, so no nesting is decided.
+    '''
+
+    node : N
+
+    checks_graph = (check_taken_apart, check_several_atoms)
+
+    def _ops(self, graph: Graph[N, V]) -> tuple[GraphOp[N, V], ...]:
+        '''The node deleted, then each piece inserted at its name.'''
+        atoms = _atoms(self, graph)
+        return (Delete((self.node,)),
+                Insert({Atom(i)(self.node): ConditionalNode(a) for i, a in enumerate(atoms)}))
+
+    def __repr__(self) -> str:
+        return f'split({self.node})'
+
+
+def check_extract(op: 'Extract') -> Iterator[Violation]:
+    '''Some place, none twice.'''
+    if not op.places:
+        yield NothingExtracted()
+    if len(set(op.places)) != len(op.places):
+        yield PlaceTwice(tuple(op.places))
+
+
+def check_places_read[N: Label](op: 'Extract', graph: Graph[N, Place]) -> Iterator[Violation]:
+    '''Every place is one the node reads inside, some place it reads inside is left, and no
+    piece is over places on both sides.'''
+    if (atoms := _atoms(op, graph)) is None:
+        return
+    inside, over = graph[op.node].reads_inside, set(op.places)
+    if unread := tuple(p for p in op.places if p not in inside):
         yield NotReadInside(op.node, unread)
-    elif set(node.reads_inside) <= set(op.places):
+    elif set(inside) <= over:
         yield LeavesNothing(op.node)
+    for a in atoms:
+        if any(p in over for p in a.reads_inside) and not all(p in over for p in a.reads_inside):
+            yield Straddles(op.node, repr(a), tuple(p for p in a.reads_inside if p in over),
+                            tuple(p for p in a.reads_inside if p not in over))
 
 
-def check_lands_free(op: 'Split', graph: Graph) -> Iterator[Violation]:
+def check_lands_free(op: 'Extract', graph: Graph) -> Iterator[Violation]:
     '''What is taken lands on a name nothing holds.'''
     if op.at in graph.definitions:
         yield NameTaken(op.at)
 
 
-class Split[N: Label, V: Place](Composite[N, V]):
+class Extract[N: Label, V: Place](Composite[N, V]):
     '''
-    Take what a requirement nested nowhere states over `places` to a node of its own at `at`,
-    by its kind's split: every relation and objective over those places alone, the rest
-    staying at `node`, redefined in place (`Replace`, then `Insert`). The inverse of
-    `Combine(node, (node, at), kind)`. A relation over places on both sides is the kind's
-    refusal. A problem is split undetermined, `Undetermine` first and each side determined
-    after, so no unknown changes owner.
+    What a condition node states over `places` alone taken to a node of its own at `at`: the
+    pieces `Split` would make (`ModelReading.atoms`) whose places read inside are all among
+    `places`, joined in order; the rest, joined, stay at `node`, redefined in place. The
+    `Combine` of those pieces, in one op. A piece over places on both sides is refused: `Split`
+    the node and `Combine` its pieces instead. Determining nothing and nested nowhere, as
+    `Split`.
     '''
 
     node   : N
@@ -226,18 +255,18 @@ class Split[N: Label, V: Place](Composite[N, V]):
     '''Where what is taken lands: a new name, appended.'''
     places : tuple[V, ...]
     '''What is taken is stated over these places alone, each one the node reads inside.'''
-    kind   : type
-    '''The condition class whose split takes the node apart; its condition must be one. The
-    op's intent, so a field, as `Combine`'s.'''
 
-    checks = (check_split,)
-    checks_graph = (check_splits_its_kind, check_splits_bare, check_splits_undetermined,
-                    check_splits_unnested, check_split_places_read, check_lands_free)
+    checks = (check_extract,)
+    checks_graph = (check_taken_apart, check_places_read, check_lands_free)
 
     def _ops(self, graph: Graph[N, V]) -> tuple[GraphOp[N, V], ...]:
         '''The rest redefined at `node`, then what is taken inserted at `at`.'''
-        taken, left = split_of(self.kind)(graph[self.node].condition, self.places)
-        return (Replace({self.node: ConditionalNode(left)}), Insert({self.at: ConditionalNode(taken)}))
+        join, over = atoms_reading(graph[self.node]).join, set(self.places)
+        atoms = _atoms(self, graph)
+        taken = tuple(a for a in atoms if any(p in over for p in a.reads_inside))
+        left  = tuple(a for a in atoms if not any(p in over for p in a.reads_inside))
+        return (Replace({self.node: ConditionalNode(reduce(join, left))}),
+                Insert({self.at: ConditionalNode(reduce(join, taken))}))
 
     def __repr__(self) -> str:
-        return f'split({self.node} -> {self.at} over {", ".join(str(p) for p in self.places)})'
+        return f'extract({self.node} -> {self.at} over {", ".join(str(p) for p in self.places)})'

@@ -2,8 +2,8 @@ r'''
 Where the problems under a top go: MDF, IDF, SAND and MDA as one op each, over the cut
 rules and a closing handed in, asking every problem met what it is; and the distributed
 presets ASO, CO, ATC and ALC over parts the user lists, linking, relaxing, updating and
-folding by what is handed in. The cut rules, the fold (`Combine`) and its inverse (`Split`)
-are here and not in core: nothing below runs them.
+folding by what is handed in. The cut rules, the fold (`Combine`) and its inverses (`Split`,
+`Extract`) are here and not in core: nothing below runs them.
 
 Dependency:
 
@@ -20,8 +20,8 @@ interface                        (ModelReading, what a problem is to an architec
  ||-------> closing              (closed, every group closed at a name of its own;
  ||          ||                   CloseFunctionalCycles, the op recording a rule)
  ||-------> combine              (Combine, condition nodes folded by their kind's join, as
- ||          ||                   `ModelReading` answers it; Split, a requirement taken apart
- ||          ||                   by places, by its kind's split)
+ ||          ||                   `ModelReading` answers it; Split and Extract, a requirement
+ ||          ||                   taken apart into its kind's atoms)
  \/          \/
 architectures                    (Architecture, its two scopes Monolithic and Coupled, the
  ||                               four levels and their finals MDF, IDF, SAND, MDA; Boxes,
@@ -48,9 +48,9 @@ interface_types                  (At, AtFirstMember: where a closure binds, what
 
 '''
 
-from .interface_types import AtFirstMember
+from .interface_types import Atom, AtFirstMember
 from .closing import CloseFunctionalCycles, closed
-from .combine import Combine, Split
+from .combine import Combine, Extract, Split
 from .part import Architecting
 from .architectures import (
     IDF, MDA, MDF, SAND, Analysis, Architecture, Bodies, Boxes, ByReading, Coupled, Disciplines,
@@ -66,5 +66,6 @@ __all__ = [
     'MDF', 'IDF', 'SAND', 'MDA',
     'Boxes', 'ByReading', 'Bodies', 'Disciplines', 'Solves', 'OnCycle', 'Resolution',
     'Part', 'Parts', 'Distributed', 'ASO', 'CO', 'ATC', 'ALC', 'PartsUnderTop', 'PartsInTurn',
-    'AtFirstMember', 'closed', 'CloseFunctionalCycles', 'Combine', 'Split', 'Architecting',
+    'AtFirstMember', 'Atom', 'closed', 'CloseFunctionalCycles', 'Combine', 'Split', 'Extract',
+    'Architecting',
 ]

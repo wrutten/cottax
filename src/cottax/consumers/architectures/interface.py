@@ -13,7 +13,7 @@ ModelReading  not_implicit(graph, problem)      why it is not an implicit model:
               body(graph, problem)              the function nodes that are its own: boxed with it, never cut
               combines_as(condition)            the kind an architecture folds it as, or None
               join(condition, other)            the one condition stating both: what `Combine` folds by
-              split(condition, places)          what it states over `places`, and the rest: what `Split` takes apart by
+              atoms(condition)                  its smallest pieces, each a condition: what `Split` and `Extract` take it apart into
 Closing      __call__(cycle, group)            the op closing a group of cuts on a cycle
               bound_at(cycle, group)            the node name of the problem that op binds
               within(problem)                   the closing as it names copies inside `problem`
@@ -52,7 +52,7 @@ class ModelReading(Answer):
 
     1. Whether it is an implicit model
     2. Its body, the function nodes that are its own
-    3. How it combines with other problems, how two are joined, and how one is split
+    3. How it combines with other problems, how two are joined, and how one is taken apart
     '''
 
     about = (Condition, AbstractConditionalNode)
@@ -79,12 +79,12 @@ class ModelReading(Answer):
     '''`join(condition, other) -> Condition`: the one condition stating both, this side
     first -- what `Combine` folds by. `None` for a kind no fold joins.'''
 
-    split = None
-    '''`split(condition, places) -> (taken, left)`: each a condition of this kind, `taken`
-    stating what `condition` states over `places` alone, `left` the rest and every unknown;
-    their join, `left` first, states what `condition` does. What `Split` takes apart by.
-    Raises a refusal of the kind's own where a piece of `condition` is over places on both
-    sides. `None` for a kind no split takes apart.'''
+    atoms = None
+    '''`atoms(condition) -> tuple[Condition, ...]`, asked of a condition determining nothing:
+    its smallest pieces in order, each a condition of this kind determining nothing, whose
+    `join` in that order states what `condition` does (its parameters perhaps in another
+    order). What `Split` and `Extract` take a condition node apart into. `None` for a kind
+    nothing takes apart.'''
 
 
 # ============================================================================ chosen

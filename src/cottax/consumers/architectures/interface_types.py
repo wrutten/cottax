@@ -1,9 +1,10 @@
-'''What a closing is built on: `At`, where its problem binds off the cycle and the group, and `AtFirstMember`.'''
+'''What a closing is built on: `At`, where its problem binds off the cycle and the group, and
+`AtFirstMember`; and `Atom`, the purpose a `Split` names each piece after.'''
 
 from abc import abstractmethod
 from collections.abc import Callable
 
-from ...core import Label, Place
+from ...core import Label, Mint, Place
 from .cut_rules import ToCut
 from ...core.frozen import Frozen
 
@@ -35,4 +36,11 @@ class AtFirstMember[N: Label, V: Place](At[N, V]):
         return f'at_first_member({self.closure_of!r})'
 
 
-__all__ = ['At', 'AtFirstMember']
+class Atom(Mint):
+    '''A piece of a condition node `Split` took apart: `^atom[<index>].<node>`, the index its
+    place among the pieces in the order its language gives them.'''
+
+    index : int
+
+
+__all__ = ['At', 'AtFirstMember', 'Atom']

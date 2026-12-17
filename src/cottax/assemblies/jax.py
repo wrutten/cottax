@@ -15,8 +15,8 @@ from ..consumers.architectures.cut_rules import (
 from ..core.frozen import OrderedMap, choice
 from ..core.conditional import Start
 from ..consumers.architectures import (
-    ALC, ASO, ATC, CO, IDF, MDA, MDF, SAND, AtFirstMember, Analysis, Architecture, Bodies, Boxes,
-    ByReading, Architecting, CloseFunctionalCycles, Combine, Coupled, Disciplines, Distributed,
+    ALC, ASO, ATC, CO, IDF, MDA, MDF, SAND, Atom, AtFirstMember, Analysis, Architecture, Bodies, Boxes,
+    ByReading, Architecting, CloseFunctionalCycles, Combine, Coupled, Disciplines, Distributed, Extract,
     IndividualFeasible, Monolithic, MultidisciplinaryFeasible, Parts, PartsInTurn, PartsUnderTop,
     Resolution, Simultaneous, Solves, Split,
 )
@@ -197,7 +197,7 @@ __all__ = [
     'Locator', 'Conventions', 'Shipped', 'PytreeLocator', 'Under', 'InFull',
     'Scope', 'flat', 'absolute', 'Declared', 'tags_of',
     'Static', 'DictKey', 'GetAttrKey', 'SequenceKey',
-    'FixedPointClosing', 'FixedPointCut', 'AtFirstMember', 'Combine', 'Split',
+    'FixedPointClosing', 'FixedPointCut', 'AtFirstMember', 'Atom', 'Combine', 'Split', 'Extract',
     'GaussSeidel', 'GaussSeidelMinimal', 'GaussSeidelOrdered', 'Jacobi', 'NoCuts', 'ByName',
     'CloseFunctionalCycles', 'Architecture', 'Monolithic', 'Coupled', 'MultidisciplinaryFeasible',
     'IndividualFeasible', 'Simultaneous', 'Analysis', 'MDF', 'IDF', 'SAND', 'MDA', 'Boxes',

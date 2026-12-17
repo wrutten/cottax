@@ -1,7 +1,7 @@
 '''
 Why an architecture is refused: a top the model does not hold or that is no problem, two problems sharing a body
 with neither inside the other, what it would fold combining as another kind, a model
-already nested; and two closures bound at one name. Why a `Combine` or a `Split` is refused,
+already nested; and two closures bound at one name. Why a `Combine`, a `Split` or an `Extract` is refused,
 and why a cut rule is. Why a problem is no implicit model is its language's.
 '''
 
@@ -107,61 +107,76 @@ class ParentsDiffer(Violation):
                 'is nested where all of them are -- `Nest` or `Unnest` them alike first')
 
 
-class NothingSplit(Violation):
+class NothingExtracted(Violation):
     error    = ValueError
-    template = 'split(): no place, so nothing to take'
+    template = 'extract(): no place, so nothing to take'
 
 class PlaceTwice(Violation):
     places : tuple
     error    = ValueError
-    template = 'split(): {places!r} names a place twice'
+    template = 'extract(): {places!r} names a place twice'
 
-class NotSplittable(Violation):
-    kind : str
-    error    = TypeError
-    template = ('split(): nothing answers a split of {kind}, so none can be taken apart -- a '
-                'kind splits where its `ModelReading` answers `split`')
-
-class SplitsOtherKind(Violation):
+class SplitsNoCondition(Violation):
     node  : object
-    kind  : str
     found : str
     error    = TypeError
-    template = 'split({kind}): {node!r} is {found}, and a split takes apart its kind only'
+    template = '{node!r} is a {found}, and only a condition node is taken apart'
+
+class NotSplittable(Violation):
+    node : object
+    kind : str
+    error    = TypeError
+    template = ('{node!r} states a {kind}, which nothing takes apart -- a kind is taken apart '
+                'where its `ModelReading` answers `atoms`')
 
 class SplitsCarrying(Violation):
     node    : object
     carried : tuple[str, ...]
     error    = TypeError
-    template = ('split(): {node!r} carries {carried}, and which side would carry it is not read '
-                'off the node -- `Undrive` it, or take the attribute off, first')
+    template = ('{node!r} carries {carried}, and which piece would carry it is not read off the '
+                'node -- `Undrive` it, or take the attribute off, first')
 
 class SplitsDetermined(Violation):
     node     : object
     unknowns : tuple
     error    = ValueError
-    template = ('split(): {node!r} determines {unknowns!r}, and a split moves no unknown -- '
-                '`Undetermine` it, split, then determine each side')
+    template = ('{node!r} determines {unknowns!r}, and taking it apart moves no unknown -- '
+                '`Undetermine` it, take it apart, then determine the pieces')
 
 class SplitsNested(Violation):
     node  : object
     pairs : tuple
     error    = ValueError
-    template = ('split(): {node!r} is an end of the nesting {pairs!r}, and a split decides no '
+    template = ('{node!r} is an end of the nesting {pairs!r}, and taking it apart decides no '
                 'nesting -- `Unnest` it first')
+
+class NothingToSplit(Violation):
+    node : object
+    error    = ValueError
+    template = '{node!r} states one piece, so there is nothing to take apart'
 
 class NotReadInside(Violation):
     node   : object
     places : tuple
     error    = ValueError
-    template = ('split(): {node!r} reads {places!r} nowhere inside, and a split takes what is '
+    template = ('extract(): {node!r} reads {places!r} nowhere inside, and what is extracted is '
                 'stated over places the node reads inside')
 
 class LeavesNothing(Violation):
     node : object
     error    = ValueError
-    template = ('split(): every place {node!r} reads inside is taken, so nothing would be left '
-                'at it -- a split leaves something at the node')
+    template = ('extract(): every place {node!r} reads inside is taken, so nothing would be left '
+                'at it')
+
+class Straddles(Violation):
+    node  : object
+    piece : str
+    taken : tuple
+    left  : tuple
+    error    = ValueError
+    template = ('extract(): {piece} of {node!r} is over {taken!r}, taken, and {left!r}, left, and '
+                'a piece moves whole -- take all of them or none, or `Split` the node and '
+                '`Combine` its pieces as wanted')
 
 
 class OrderMismatch(Violation):
@@ -374,8 +389,9 @@ class PartNestsInside(Violation):
 
 __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'NestedAlready', 'ClosuresCollide',
            'NothingToCombine', 'NodeTwice', 'NotAddable', 'NotOfKind', 'CarriesAttributes', 'FoldsDriven', 'NestedInFold', 'ParentsDiffer',
-           'NothingSplit', 'PlaceTwice', 'NotSplittable', 'SplitsOtherKind', 'SplitsCarrying', 'SplitsDetermined',
-           'SplitsNested', 'NotReadInside', 'LeavesNothing',
+           'NothingExtracted', 'PlaceTwice', 'SplitsNoCondition', 'NotSplittable', 'SplitsCarrying',
+           'SplitsDetermined', 'SplitsNested', 'NothingToSplit', 'NotReadInside', 'LeavesNothing',
+           'Straddles',
            'OrderMismatch', 'CycleTooLarge', 'KeyRepeats', 'NoRule', 'SeveralRules',
            'NotInGraph', 'TopClaimed', 'ClaimedTwice', 'ListedAsWrongKind', 'PartNameTaken',
            'PartNested', 'UnknownOwnedElsewhere', 'PartHasObjective', 'LocalInTop',
