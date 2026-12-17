@@ -1,7 +1,8 @@
 '''
 The condition written as relations: a `Rel` marker, a `Relation` between two places,
 and `RelationalCondition`, relations and objectives over places with the unknowns they
-determine and the parameters they hold fixed, and `join`, two stated as one.
+determine and the parameters they hold fixed, `join`, two stated as one, and `split`, one
+taken apart by places.
 '''
 
 import dataclasses
@@ -155,6 +156,32 @@ class RelationalCondition[V: Place](ChoosesUnknowns[V]):
                                    self.parameters + tuple(p for p in other.parameters
                                                            if p not in self.parameters))
 
+    def split(self, places: tuple[V, ...]
+              ) -> tuple['RelationalCondition[V]', 'RelationalCondition[V]']:
+        '''What it states over `places`, and the rest: a relation whose terms but the
+        parameters are all among `places` is taken, one with none among them left, one with
+        both refused (`Straddles`); an objective is taken where its place is. The unknowns
+        are left; each side holds fixed the parameters its relations use, in this order.
+        `left.join(taken)` states what this does, the same where `taken` was joined last.
+        What `Split` takes apart by, through this kind's `ModelReading`.'''
+        over, taken, left = set(places), [], []
+        for r in self.relations:
+            inside = tuple(t for t in r.terms if t not in self.parameters)
+            if not any(t in over for t in inside):
+                left.append(r)
+            elif all(t in over for t in inside):
+                taken.append(r)
+            else:
+                raise Straddles(r, tuple(t for t in inside if t in over),
+                                tuple(t for t in inside if t not in over)).raised
+        def fixed(relations):
+            used = {t for r in relations for t in r.terms}
+            return tuple(p for p in self.parameters if p in used)
+        return (RelationalCondition(tuple(taken), tuple(o for o in self.objectives if o.place in over),
+                                    (), fixed(taken)),
+                RelationalCondition(tuple(left), tuple(o for o in self.objectives if o.place not in over),
+                                    self.unknowns, fixed(left)))
+
     def with_owns_inside(self, owns_inside: tuple[V, ...]) -> 'RelationalCondition[V]':
         return dataclasses.replace(self, owns_inside=owns_inside)
 
@@ -203,6 +230,15 @@ class ParameterUnrelated(Violation):
     places : tuple
     error    = ValueError
     template = '{places!r} held fixed, but no relation relates them: a parameter is a term'
+
+
+class Straddles(Violation):
+    relation : object
+    taken    : tuple
+    left     : tuple
+    error    = ValueError
+    template = ('split: {relation!r} relates {taken!r}, taken, and {left!r}, left, and a split '
+                'moves a relation whole -- take all of them, or none')
 
 
 class FixedRelation(Violation):

@@ -18,7 +18,7 @@ from ..consumers.architectures import (
     ALC, ASO, ATC, CO, IDF, MDA, MDF, SAND, AtFirstMember, Analysis, Architecture, Bodies, Boxes,
     ByReading, Architecting, CloseFunctionalCycles, Combine, Coupled, Disciplines, Distributed,
     IndividualFeasible, Monolithic, MultidisciplinaryFeasible, Parts, PartsInTurn, PartsUnderTop,
-    Resolution, Simultaneous, Solves,
+    Resolution, Simultaneous, Solves, Split,
 )
 from ..consumers.execution import Runnable, Drive, Driving, Inputs, Results, Running
 from ..consumers.execution.jax_jit import Jittable, Traced
@@ -197,7 +197,7 @@ __all__ = [
     'Locator', 'Conventions', 'Shipped', 'PytreeLocator', 'Under', 'InFull',
     'Scope', 'flat', 'absolute', 'Declared', 'tags_of',
     'Static', 'DictKey', 'GetAttrKey', 'SequenceKey',
-    'FixedPointClosing', 'FixedPointCut', 'AtFirstMember', 'Combine',
+    'FixedPointClosing', 'FixedPointCut', 'AtFirstMember', 'Combine', 'Split',
     'GaussSeidel', 'GaussSeidelMinimal', 'GaussSeidelOrdered', 'Jacobi', 'NoCuts', 'ByName',
     'CloseFunctionalCycles', 'Architecture', 'Monolithic', 'Coupled', 'MultidisciplinaryFeasible',
     'IndividualFeasible', 'Simultaneous', 'Analysis', 'MDF', 'IDF', 'SAND', 'MDA', 'Boxes',

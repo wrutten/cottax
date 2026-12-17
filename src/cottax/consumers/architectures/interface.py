@@ -13,7 +13,8 @@ ModelReading  not_implicit(graph, problem)      why it is not an implicit model:
               body(graph, problem)              the function nodes that are its own: boxed with it, never cut
               combines_as(condition)            the kind an architecture folds it as, or None
               join(condition, other)            the one condition stating both: what `Combine` folds by
-Closing       __call__(cycle, group)            the op closing a group of cuts on a cycle
+              split(condition, places)          what it states over `places`, and the rest: what `Split` takes apart by
+Closing      __call__(cycle, group)            the op closing a group of cuts on a cycle
               bound_at(cycle, group)            the node name of the problem that op binds
               within(problem)                   the closing as it names copies inside `problem`
 Linking       __call__(owner, group)            the op giving `owner` a copy of each place in a group
@@ -51,7 +52,7 @@ class ModelReading(Answer):
 
     1. Whether it is an implicit model
     2. Its body, the function nodes that are its own
-    3. How it combines with other problems, and how two are joined
+    3. How it combines with other problems, how two are joined, and how one is split
     '''
 
     about = (Condition, AbstractConditionalNode)
@@ -77,6 +78,13 @@ class ModelReading(Answer):
     join = None
     '''`join(condition, other) -> Condition`: the one condition stating both, this side
     first -- what `Combine` folds by. `None` for a kind no fold joins.'''
+
+    split = None
+    '''`split(condition, places) -> (taken, left)`: each a condition of this kind, `taken`
+    stating what `condition` states over `places` alone, `left` the rest and every unknown;
+    their join, `left` first, states what `condition` does. What `Split` takes apart by.
+    Raises a refusal of the kind's own where a piece of `condition` is over places on both
+    sides. `None` for a kind no split takes apart.'''
 
 
 # ============================================================================ chosen

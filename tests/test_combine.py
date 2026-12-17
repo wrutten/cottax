@@ -1,8 +1,9 @@
 '''
 `Combine`, the architectures' fold: condition nodes folded into one by the join their
-condition's kind answers (`ModelReading.join`). Not core's, since what joins two conditions
-is said by the language stating them -- so a toy kind in a toy place answers its own join
-here, and the fold reads nothing else of it.
+condition's kind answers (`ModelReading.join`), and `Split`, its inverse by the kind's split
+(`ModelReading.split`). Not core's, since what joins two conditions is said by the language
+stating them -- so a toy kind in a toy place answers its own join and split here, and the
+fold and the split read nothing else of it.
 '''
 
 from toy_places import Segmented
@@ -14,11 +15,12 @@ from dataclasses import dataclass
 import pytest
 from graphs import refusals
 
-from cottax.consumers.architectures import Combine
+from cottax.consumers.architectures import Combine, Split
 from cottax.consumers.architectures.interface import ModelReading
 from cottax.consumers.architectures.refusals import (
-    CarriesAttributes, FoldsDriven, NestedInFold, NodeTwice, NotAddable, NotOfKind,
-    NothingToCombine, ParentsDiffer,
+    CarriesAttributes, FoldsDriven, LeavesNothing, NestedInFold, NodeTwice, NotAddable,
+    NotOfKind, NotReadInside, NotSplittable, NothingSplit, NothingToCombine, ParentsDiffer,
+    PlaceTwice, SplitsCarrying, SplitsDetermined, SplitsNested, SplitsOtherKind,
 )
 from cottax.core import (
     Condition, ConditionalNode, Delete, Executable,
@@ -69,7 +71,8 @@ class Unjoined(States):
 
 @answers(States)
 class StatesReading(ModelReading):
-    '''The whole of what `Combine` asks of a kind: its join -- no relation anywhere.'''
+    '''The whole of what `Combine` and `Split` ask of a kind: its join and its split -- no
+    relation anywhere.'''
 
     def not_implicit(self, graph, problem): return ()
     def body(self, graph, problem):         return ()
@@ -78,6 +81,11 @@ class StatesReading(ModelReading):
     def join(self, condition, other):
         return States(condition.reads_inside + other.reads_inside,
                       condition.owns_inside + other.owns_inside)
+
+    def split(self, condition, places):
+        return (States(tuple(p for p in condition.reads_inside if p in places), ()),
+                States(tuple(p for p in condition.reads_inside if p not in places),
+                       condition.owns_inside))
 
 
 @answers(Unjoined)
@@ -207,3 +215,55 @@ def test_every_refusal_of_a_fold_has_wording():
     assert kinds(refusals(Combine(t, (a, b), States), cyc)) == [NotOfKind, ParentsDiffer]
     assert kinds(refusals(Combine(t, (c, a), States), cyc)) == [NestedInFold]
     assert kinds(refusals(Combine(t, (c, a), States), G(dict(cyc.definitions)))) == [ReadsOwn]   # the join's own refusal
+
+
+# ---------------------------------------------------------------- the inverse: a split
+
+def test_a_split_is_generic_and_undoes_a_fold_of_a_requirement():
+    """What a requirement states over some places is taken to a node of its own, appended;
+    the rest stays where the node was. Folding the two back is the requirement again, and
+    splitting a fold of a requirement appended last is the graph before the fold."""
+    a, b, t = Word('a'), Word('b'), Word('t')
+    g = G({a: states(['y', 'z'], []), t: toy([], ['k'])})
+    split = Split(a, b, places(['z']), States).apply(g)
+    assert tuple(split.definitions) == (a, t, b)
+    assert (split[a], split[b]) == (states(['y'], []), states(['z'], []))
+    assert Combine(a, (a, b), States).apply(split) == g
+
+    apart = G({a: states(['y'], []), t: toy([], ['k']), b: states(['z'], [])})
+    assert Split(a, b, places(['z']), States).apply(Combine(a, (a, b), States).apply(apart)) == apart
+
+
+def test_a_split_moves_no_unknown_and_decides_no_nesting():
+    """A problem is split undetermined (`Undetermine` it first), and a node at either end
+    of a nesting is not split (`Unnest` it first): no unknown changes owner, and no nesting
+    is decided by the split."""
+    a, b, p = Word('a'), Word('b'), Word('p')
+    def refused(defs, within=None):
+        return [type(v) for v in refusals(Split(a, b, places(['z']), States), G(defs, within))]
+    assert refused({a: states(['y', 'z'], ['x'])}) == [SplitsDetermined]
+    assert refused({a: states(['y', 'z'], []), p: states(['m'], ['n'])}, {a: p}) == [SplitsNested]
+    assert refused({a: states(['y', 'z'], []), p: states(['m'], ['n'])}, {p: a}) == [SplitsNested]
+
+
+def test_every_refusal_of_a_split_has_wording():
+    '''Each refusal kind `Split` can name, produced and formatted.'''
+    a, b, t = Word('a'), Word('b'), Word('t')
+    def kinds(found):
+        found = list(found)
+        for v in found:
+            v.message
+        return [type(v) for v in found]
+    z = places(['z'])
+    assert kinds(violations(Split, a, b, (), States)) == [NothingSplit]
+    assert kinds(violations(Split, a, b, z + z, States)) == [PlaceTwice]
+    assert kinds(violations(Split, a, b, z, Unjoined)) == [NotSplittable]
+    g = G({a: states(['y', 'z'], []), t: toy([], ['k'])})
+    assert kinds(refusals(Split(t, b, z, States), g)) == [SplitsOtherKind]
+    assert kinds(refusals(Split(a, t, z, States), g)) == [NameTaken]
+    assert kinds(refusals(Split(a, b, places(['w']), States), g)) == [NotReadInside]
+    assert kinds(refusals(Split(a, b, places(['y', 'z']), States), g)) == [LeavesNothing]
+    noted = G({a: dataclasses.replace(states(['y', 'z'], []), attributes=OrderedMap({Note: 'n'}))})
+    assert list(refusals(Split(a, b, z, States), noted)) == [SplitsCarrying(a, ('Note',))]
+    driven = G({a: dataclasses.replace(states(['y', 'z'], []), driver=Driver(Anything))})
+    assert list(refusals(Split(a, b, z, States), driven)) == [SplitsCarrying(a, ('a driver',))]

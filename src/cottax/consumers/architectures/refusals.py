@@ -1,8 +1,8 @@
 '''
 Why an architecture is refused: a top the model does not hold or that is no problem, two problems sharing a body
 with neither inside the other, what it would fold combining as another kind, a model
-already nested; and two closures bound at one name. Why a `Combine` is refused, and why a
-cut rule is. Why a problem is no implicit model is its language's.
+already nested; and two closures bound at one name. Why a `Combine` or a `Split` is refused,
+and why a cut rule is. Why a problem is no implicit model is its language's.
 '''
 
 from ...core import Label, Violation
@@ -105,6 +105,63 @@ class ParentsDiffer(Violation):
     error    = ValueError
     template = ('combine(): {nodes!r} are nested in {parents!r} (None: in nothing), and a fold '
                 'is nested where all of them are -- `Nest` or `Unnest` them alike first')
+
+
+class NothingSplit(Violation):
+    error    = ValueError
+    template = 'split(): no place, so nothing to take'
+
+class PlaceTwice(Violation):
+    places : tuple
+    error    = ValueError
+    template = 'split(): {places!r} names a place twice'
+
+class NotSplittable(Violation):
+    kind : str
+    error    = TypeError
+    template = ('split(): nothing answers a split of {kind}, so none can be taken apart -- a '
+                'kind splits where its `ModelReading` answers `split`')
+
+class SplitsOtherKind(Violation):
+    node  : object
+    kind  : str
+    found : str
+    error    = TypeError
+    template = 'split({kind}): {node!r} is {found}, and a split takes apart its kind only'
+
+class SplitsCarrying(Violation):
+    node    : object
+    carried : tuple[str, ...]
+    error    = TypeError
+    template = ('split(): {node!r} carries {carried}, and which side would carry it is not read '
+                'off the node -- `Undrive` it, or take the attribute off, first')
+
+class SplitsDetermined(Violation):
+    node     : object
+    unknowns : tuple
+    error    = ValueError
+    template = ('split(): {node!r} determines {unknowns!r}, and a split moves no unknown -- '
+                '`Undetermine` it, split, then determine each side')
+
+class SplitsNested(Violation):
+    node  : object
+    pairs : tuple
+    error    = ValueError
+    template = ('split(): {node!r} is an end of the nesting {pairs!r}, and a split decides no '
+                'nesting -- `Unnest` it first')
+
+class NotReadInside(Violation):
+    node   : object
+    places : tuple
+    error    = ValueError
+    template = ('split(): {node!r} reads {places!r} nowhere inside, and a split takes what is '
+                'stated over places the node reads inside')
+
+class LeavesNothing(Violation):
+    node : object
+    error    = ValueError
+    template = ('split(): every place {node!r} reads inside is taken, so nothing would be left '
+                'at it -- a split leaves something at the node')
 
 
 class OrderMismatch(Violation):
@@ -317,6 +374,8 @@ class PartNestsInside(Violation):
 
 __all__ = ['TopUnbound', 'TopNotAProblem', 'NotCombinable', 'BodyShared', 'NestedAlready', 'ClosuresCollide',
            'NothingToCombine', 'NodeTwice', 'NotAddable', 'NotOfKind', 'CarriesAttributes', 'FoldsDriven', 'NestedInFold', 'ParentsDiffer',
+           'NothingSplit', 'PlaceTwice', 'NotSplittable', 'SplitsOtherKind', 'SplitsCarrying', 'SplitsDetermined',
+           'SplitsNested', 'NotReadInside', 'LeavesNothing',
            'OrderMismatch', 'CycleTooLarge', 'KeyRepeats', 'NoRule', 'SeveralRules',
            'NotInGraph', 'TopClaimed', 'ClaimedTwice', 'ListedAsWrongKind', 'PartNameTaken',
            'PartNested', 'UnknownOwnedElsewhere', 'PartHasObjective', 'LocalInTop',
