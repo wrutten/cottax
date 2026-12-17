@@ -27,7 +27,9 @@ from cottax.relational import (
     Eq, Le, Relation, RelationalCondition, is_fixed_point, is_optimise, is_root_find,
 )
 from cottax.consumers.architectures import Combine
-from cottax.relational.rewrites import Determine, FixedPointCut, Undetermine
+from cottax.relational.rewrites import (
+    Determine, FixedPointCut, StatedCut, UncutStated, Undetermine,
+)
 from cottax.relational.contracts import RootFinding
 from cottax.core.conditional import Undrive
 from cottax.core.maths.graph import Graph
@@ -162,6 +164,51 @@ def test_the_minted_names_follow_their_own_roots(looped):
 def test_closure_repr(looped):
     assert repr(closure(looped, Y1)) == 'fixed_point_cut(.y1->^copy.y1 @ ^solve.y1)'
 
+
+
+# ---------------------------------------------------------------- the cut, undone
+
+def test_a_closed_or_stated_cut_undone_is_the_graph_before_it(looped, two_cycles):
+    '''The closure, or the statement, deleted and every reader of each copy reading its
+    place again; a fold of closures is undone at once, its cuts read off its relations.'''
+    closed = closure(looped, Y1)
+    assert UncutStated(closed.at).apply(closed.apply(looped)) == looped
+    stated = StatedCut((opening(looped, Y1),), N('link'))
+    assert UncutStated(N('link')).apply(stated.apply(looped)) == looped
+    assert repr(UncutStated(N('link'))) == 'uncut_stated(.link)'
+
+    cuts = (Cut(Y2, (N('d1'),), HAT), Cut(Z, (N('d1'), N('d2'),), HAT))
+    a = FixedPointCut((cuts[0],), PROBLEM(N('y2')))
+    b = FixedPointCut((cuts[1],), PROBLEM(N('z')))
+    folded = (two_cycles + a + b + Combine(N('mda'), (a.at, b.at), RelationalCondition)).graph
+    assert UncutStated(N('mda')).apply(folded) == two_cycles
+
+
+def test_only_a_bare_statement_of_cuts_alone_is_undone(looped, mdf):
+    '''A statement folded into a problem, nested, driven, or no relational condition at all
+    is refused before anything is deleted; a copy an owner was given is `Uncut`'s refusal.'''
+    closed = closure(looped, Y1)
+    g = closed.apply(looped)
+    def kinds(graph, at=closed.at):
+        found = list(refusals(UncutStated(at), graph))
+        for v in found:
+            v.message
+        return [type(v).__name__ for v in found]
+
+    top = (Plan(g) + Insert({N('opt'): ConditionalNode(optimise(F, (V('k'),)))})
+                   + Combine(N('opt'), (N('opt'), closed.at), RelationalCondition)).graph
+    assert kinds(top, N('opt')) == ['StatesBesidesCuts']
+    assert kinds(g, N('d1')) == ['NotRelationalProblem']
+    nested = Graph(OrderedMap({**g.definitions, N('opt'): ConditionalNode(optimise(F, (V('k'),)))}),
+                   OrderedMap({closed.at: N('opt')}))
+    assert kinds(nested) == ['Stranded']
+    driven = graph_of(OrderedMap({**g.definitions, closed.at: with_driver(g[closed.at], RootFinding, {Start: (V('s'),)})}))
+    assert kinds(driven) == ['StatementCarries']
+    stated = StatedCut((opening(looped, Y1),), N('link'))
+    owned = (Plan(looped) + stated
+             + Insert({N('p'): ConditionalNode(root_find((F,), stated.copies))})).graph
+    with pytest.raises(ValueError, match='owns'):
+        UncutStated(N('link')).apply(owned)
 
 # ---------------------------------------------------------------- one closure, several cuts
 

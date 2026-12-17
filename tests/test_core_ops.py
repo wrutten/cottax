@@ -9,7 +9,7 @@ import pytest
 from jax.tree_util import GetAttrKey
 
 from cottax.core import FunctionalNode, Dependencies
-from cottax.core.plan import Cut, Insert, Plan
+from cottax.core.plan import Cut, Insert, Plan, Uncut
 from graphs import refusals
 import purposes
 from cottax.core.frozen import OrderedMap
@@ -152,3 +152,29 @@ def test_a_cut_names_its_copy_by_the_function_it_carries():
     cut = Cut(Y1, (N('d2'),), purposes.Guess())
     assert cut.copy.spelling == '^guess.y1'
     assert repr(cut) == 'cut(.y1->^guess.y1)'
+
+
+# ---------------------------------------------------------------- Uncut, Cut's inverse
+
+def test_an_uncut_is_the_graph_before_the_cut(sellar):
+    '''Every reader of the copy reads the place again, whichever readers the cut named, and
+    the copy is gone.'''
+    cut = Cut(Y1, (N('d2'), N('con')), HAT)
+    assert Uncut(Y1, HAT).apply(cut.apply(sellar)) == sellar
+    assert repr(Uncut(Y1, HAT)) == 'uncut(^copy.y1->.y1)'
+
+
+def test_an_uncut_of_a_copy_owned_read_beside_its_place_or_unread_is_refused(looped):
+    '''An owned copy (a closure, an owner given it) is deleted or undetermined first; a node
+    reading both the copy and the place (a statement of the cut) is its language's inverse to
+    remove; a copy nothing reads was never cut.'''
+    op = opening(looped, Y1)
+    cut = op.apply(looped)
+    kinds = lambda g: [type(v).__name__ for v in refusals(Uncut(Y1, HAT), g)]
+    assert kinds((Plan(cut) + Insert({N('mda'): call([Y1], [op.copy])})).graph) == ['CopyOwned']
+    assert kinds((Plan(cut) + Insert({N('res'): call([Y1, op.copy], [R])})).graph) == ['ReadsBoth']
+    assert kinds(looped) == ['NotCut']
+    for g in ((Plan(cut) + Insert({N('mda'): call([Y1], [op.copy])})).graph, looped,
+              (Plan(cut) + Insert({N('res'): call([Y1, op.copy], [R])})).graph):
+        for v in refusals(Uncut(Y1, HAT), g):
+            v.message                                   # formats

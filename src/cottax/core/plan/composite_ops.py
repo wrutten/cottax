@@ -1,6 +1,7 @@
 '''
 The plan's generic composite ops, each decided off the graph as it is when applied and made of
-primitives (`primitive_ops.py`): renaming, cutting, (node) attributes, and contraction.
+primitives (`primitive_ops.py`): renaming, cutting and uncutting, (node) attributes, and
+contraction.
 '''
 
 import dataclasses
@@ -89,6 +90,47 @@ class Cut[N: Label, V: Place](Composite[N, V]):
 
     def __repr__(self) -> str:
         return f'cut({self.var}->{self.copy})'
+
+
+def check_copy_unowned(op: 'Uncut', graph: Graph) -> Iterator[Violation]:
+    '''Nothing owns the copy: what determines it would be left determining a place nothing
+    reads.'''
+    if (owner := Dependencies.of(graph).owner.get(op.copy)) is not None:
+        yield CopyOwned(op.var, op.copy, owner)
+
+
+def check_copy_read_alone(op: 'Uncut', graph: Graph) -> Iterator[Violation]:
+    '''Something reads the copy, and nothing reads it beside `var`: a node reading both (a
+    condition stating the cut) would be left relating `var` to itself.'''
+    readers = graph.readers.get(op.copy, ())
+    if not readers:
+        yield NotCut(op.var, op.copy)
+    elif both := tuple(r for r in readers if op.var in graph[r].reads):
+        yield ReadsBoth(op.var, op.copy, both)
+
+
+class Uncut[N: Label, V: Place](Composite[N, V]):
+    '''The inverse of `Cut`: every reader of the copy of `var` reads `var` again, and the copy
+    is gone. Refused while anything owns the copy (a closure, or an owner given it: delete
+    the one, `Undetermine` the other first), or reads it beside `var` (a condition stating
+    the cut: removed with the cuts by its language's inverse).'''
+
+    var     : V
+    copy_of : PlaceToPlace[V]
+    needs        = Valid            # its checks read who owns the copy
+    checks_graph = (check_copy_unowned, check_copy_read_alone)
+
+    @property
+    def copy(self) -> V:
+        '''The place the readers read now, and read `var` in place of after.'''
+        return self.copy_of(self.var)
+
+    def _ops(self, graph: Graph[N, V]) -> tuple[GraphOp[N, V], ...]:
+        return (Replace({r: graph[r].relabel({self.copy: self.var})
+                         for r in graph.readers[self.copy]}),)
+
+    def __repr__(self) -> str:
+        return f'uncut({self.copy}->{self.var})'
 
 # ---------------------------------------------------------------- Attributes
 
@@ -222,6 +264,29 @@ class DoesNotRead(Violation):
     error    = ValueError
     template = ('cut({var}): {nodes} do not read {var!r}, so there is no read to move onto the '
                 'copy -- a cut\'s readers read the variable, and its producer stays as it is')
+
+class CopyOwned(Violation):
+    var   : Place
+    copy  : Place
+    owner : Label
+    error    = ValueError
+    template = ('uncut({var}): {owner!r} owns {copy!r}, and an uncut copy is read by nothing '
+                '-- delete the closure owning it, or `Undetermine` its owner, first')
+
+class NotCut(Violation):
+    var  : Place
+    copy : Place
+    error    = KeyError
+    template = 'uncut({var}): nothing reads {copy!r}, so there is no cut to undo'
+
+class ReadsBoth(Violation):
+    var   : Place
+    copy  : Place
+    nodes : tuple[Label, ...]
+    error    = ValueError
+    template = ('uncut({var}): {nodes} read both {var!r} and its copy {copy!r} -- a condition '
+                'stating the cut is removed with it, by its language\'s inverse of the closed or '
+                'stated cut')
 
 class AlreadyCut(Violation):
     var  : Place

@@ -1,6 +1,6 @@
 '''The rewrites on a relational condition: `Determine` and `Undetermine`, which name and drop
 its unknowns; `FixedPointCut`, cuts closed by a problem on their copies, and `StatedCut`, cuts
-stated by a condition determining nothing; `Duplicate`, a condition copied, determining
+stated by a condition determining nothing, both undone by `UncutStated`; `Duplicate`, a condition copied, determining
 nothing; `Relax`, a constraint minimised instead of held, and `Hold`, relations a problem
 holds besides; and `Scalarise`, a problem's objectives folded into one.'''
 
@@ -10,9 +10,10 @@ from collections.abc import Iterator, Sequence
 from typing import ClassVar
 
 from ..core import (
-    Composite, ConditionalNode, Cut, FunctionalNode, GraphOp, Insert, Label, Graph, Place,
-    Replace, SetOwnsInside, Valid, Violation,
+    Composite, ConditionalNode, Cut, Delete, FunctionalNode, GraphOp, Insert, Label, Graph, Place,
+    Replace, SetOwnsInside, Uncut, Valid, Violation, mint_of, unminted,
 )
+from ..core.plan.primitive_ops import stranded
 from ..core.conditional.ops import chooses_unknowns
 from ..core.plan.composite_ops import check_copy_unused, check_readers_read_var
 from ..core.frozen import OrderedMap, as_ordered_map, converted
@@ -173,6 +174,64 @@ class StatedCut[N: Label, V: Place](_Cuts[N, V]):
     def definition(self) -> ConditionalNode[V]:
         return ConditionalNode(RelationalCondition(relations=self.relations, objectives=(),
                                                    owns_inside=(), reads_outside=()))
+
+
+# ---------------------------------------------------------------- cut, undone
+
+def stated_cut(relation: Relation) -> tuple | None:
+    '''`(place, mint)` where `relation` is `copy = place` either way round, the copy `place`
+    minted (`mint(place) == copy`); `None` for any other relation.'''
+    if relation.op is not Eq or None in (relation.lhs, relation.rhs):
+        return None
+    for copy, place in ((relation.lhs, relation.rhs), (relation.rhs, relation.lhs)):
+        if (m := mint_of(copy)) is not None and unminted(copy) == place:
+            return place, m
+    return None
+
+
+def check_states_cuts_alone(op: 'UncutStated', graph: Graph) -> Iterator[Violation]:
+    '''`at` is a bare relational condition node stating cuts alone: each relation `copy =
+    place`, no objective, no parameter, determining none but the copies; and no end of a
+    nesting.'''
+    node = graph[op.at] if op.at in graph else None
+    if not isinstance(node, ConditionalNode) or not isinstance(node.condition, RelationalCondition):
+        yield NotRelationalProblem(op.at)
+        return
+    if carried := (*(('a driver',) if node.driver is not None else ()),
+                   *(k.__name__ for k in node.attributes)):
+        yield StatementCarries(op.at, carried)
+    c = node.condition
+    cuts = tuple(stated_cut(r) for r in c.relations)
+    copies = {m(place) for place, m in filter(None, cuts)}
+    if others := (*(repr(r) for r, k in zip(c.relations, cuts) if k is None),
+                  *(repr(o) for o in c.objectives),
+                  *(f'fixing {p}' for p in c.parameters),
+                  *(f'determining {u}' for u in c.unknowns if u not in copies)):
+        yield StatesBesidesCuts(op.at, others)
+    yield from stranded(graph, (op.at,))
+
+
+class UncutStated[N: Label, V: Place](Composite[N, V]):
+    '''
+    The inverse of `FixedPointCut` and `StatedCut`: the condition at `at`, stating cuts alone,
+    each relation `copy = place` with the copy minted from the place, deleted; then each cut
+    undone (`Uncut`), every reader of a copy reading its place again. The cuts are read off the
+    node, as `Relax` reads its pairs. A statement folded into a larger node is refused
+    (`Undetermine` it and `Split` the cuts out first), and so is a copy another node owns or
+    reads beside its place, by `Uncut`.
+    '''
+
+    at : N
+    '''The condition node stating the cuts.'''
+
+    checks_graph = (check_states_cuts_alone,)
+
+    def _ops(self, graph: Graph[N, V]) -> Sequence[GraphOp[N, V]]:
+        cuts = dict.fromkeys(stated_cut(r) for r in graph[self.at].condition.relations)
+        return (Delete((self.at,)), *(Uncut(place, m) for place, m in cuts))
+
+    def __repr__(self) -> str:
+        return f'uncut_stated({self.at})'
 
 
 # ---------------------------------------------------------------- relations, relaxed
@@ -479,6 +538,20 @@ class FoldsMaximised(Violation):
     template = ('{problem!r} maximises {places!r}: the fold is minimised -- state `min` of '
                 'what you maximise, negated')
 
+
+class StatementCarries(Violation):
+    node    : Label
+    carried : tuple
+    error    = TypeError
+    template = ('uncut_stated: {node!r} carries {carried}, and a statement of cuts is removed '
+                'bare -- `Undrive` it, or take the attribute off, first')
+
+class StatesBesidesCuts(Violation):
+    node   : Label
+    others : tuple
+    error    = ValueError
+    template = ('uncut_stated: {node!r} states {others} besides cuts (`copy = place`, the copy '
+                'minted from the place) -- `Undetermine` it and `Split` the cuts out first')
 
 class NothingCut(Violation):
     op : str

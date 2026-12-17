@@ -10,4 +10,4 @@ from .edit import Edit
 from .op import Composite, GraphOp, PrimitiveOp, in_turn
 from .plan import Plan
 from .primitive_ops import Delete, Insert, Nest, Replace, Unnest
-from .composite_ops import Contract, Cut, RemoveAttribute, Rename, SetAttribute
+from .composite_ops import Contract, Cut, RemoveAttribute, Rename, SetAttribute, Uncut

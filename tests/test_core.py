@@ -25,7 +25,7 @@ from cottax.core.maths.valid import (
     OwnAroundOwner, OwnInsideOwner, OwnedTwice, OwnerInsideRead, ReadInsideOwner,
 )
 from cottax.core import (
-    Graph, Condition, ConditionalNode, Cut, FunctionalNode,
+    Graph, Condition, ConditionalNode, Cut, FunctionalNode, Uncut,
     Rename, Replace, SetOwnsInside,
     RemoveAttribute, SetAttribute,
     Violation, NodeDefinition, Insert, Delete,
@@ -423,6 +423,9 @@ def test_every_case_a_rule_can_name_has_wording():
     seen(refusals(Cut(Word('free'), (b,), hat), g))                     # nothing produces it
     seen(refusals(Cut(Word('x'), (a,), onto), g))                       # the minted name is taken
     seen(refusals(Cut(Word('x'), (b,), hat), g))                        # `b` produces it, reads nothing
+    seen(refusals(Uncut(Word('x'), hat), g))                            # nothing reads its copy
+    seen(refusals(Uncut(Word('x'), hat), G({a: toy([], ['x.hat']), b: toy(['x.hat'], ['q'])})))  # owned
+    seen(refusals(Uncut(Word('x'), hat), G({b: toy(['x', 'x.hat'], ['q'])})))   # read beside it
     noted = G({a: dataclasses.replace(states(['y'], ['u']), attributes=OrderedMap({Note: 'n'})), b: states(['z'], ['v']),
                t: dataclasses.replace(toy(['p'], ['q']), attributes=OrderedMap({Shaped: 1}))})
     seen(refusals(SetNote(OrderedMap({a: 'm'})), noted))                # carries one under that key already

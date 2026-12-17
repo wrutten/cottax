@@ -29,7 +29,7 @@ from ..pytree.consumers.declaration import Static
 from ..pytree.consumers.surface import InFull, N, PytreeLocator, Under, V, Var
 from ..relational import (
     Duplicate, Eq, FixedPointCut, Hold, Le, Max, Min, Objective, Relation, StatedCut,
-    RelationalCondition, Relax, Scalarise, Scaling,
+    RelationalCondition, Relax, Scalarise, Scaling, UncutStated,
 )
 from ..relational.contracts import (
     ConstrainedMinimisation, FixedPointIteration, Minimisation, RootFinding, Scales,
@@ -203,7 +203,7 @@ __all__ = [
     'IndividualFeasible', 'Simultaneous', 'Analysis', 'MDF', 'IDF', 'SAND', 'MDA', 'Boxes',
     'Bodies', 'Disciplines', 'Solves', 'Resolution', 'ByReading',
     'Parts', 'Distributed', 'ASO', 'CO', 'ATC', 'ALC', 'PartsUnderTop', 'PartsInTurn',
-    'StatedCut', 'Duplicate', 'Relax', 'Hold', 'Scalarise',
+    'StatedCut', 'UncutStated', 'Duplicate', 'Relax', 'Hold', 'Scalarise',
     'LocalLinking', 'Penalising', 'WeightedScalarising', 'RelationalReading',
     'Eq', 'Le', 'Min', 'Max', 'Objective', 'Relation', 'RelationalCondition',
     'RootFinding', 'FixedPointIteration', 'Minimisation', 'ConstrainedMinimisation',

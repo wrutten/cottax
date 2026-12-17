@@ -17,8 +17,8 @@ from .maths.kinds import OwnsNothing, ReadOnBothSides, StatesNothing
 from .maths.valid import EndOwnsNothingInside, NestingLoop, SelfNested, Unbound
 from .plan.primitive_ops import Stranded
 from .plan.composite_ops import (
-    AlreadyCut, AttributeAlreadySet, AttributeNotSet,
-    DoesNotRead, NoAttributeNamed, NoReaders, NotProduced, NotRenamed,
+    AlreadyCut, AttributeAlreadySet, AttributeNotSet, CopyOwned,
+    DoesNotRead, NoAttributeNamed, NoReaders, NotCut, NotProduced, NotRenamed, ReadsBoth,
 )
 from .conditional.ops import OwnsInsideDriven, OwnsInsideNotAChoice
 from .conditional.driver import (
@@ -41,6 +41,7 @@ __all__ = [
     'BlockTooSmall', 'NestingLoop', 'NodeInTwoBlocks', 'EndOwnsNothingInside',
     'SelfNested', 'Unbound', 'Unreachable',
     'AlreadyCut', 'Stranded', 'DoesNotRead', 'NoReaders', 'NotProduced', 'NotRenamed',
+    'CopyOwned', 'NotCut', 'ReadsBoth',
     'OwnsInsideDriven', 'OwnsInsideNotAChoice',
     'DataNeeds', 'IndexRepeats', 'NeedsNotData', 'NotAccepted', 'NotNamed',
     'NeedNotListed', 'RoleListedTwice', 'RoleMisplaced', 'RoleMissing', 'RoleNotHeld', 'RoleUnfinished', 'RequiresAReport',

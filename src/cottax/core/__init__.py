@@ -29,7 +29,8 @@ from .maths.mints import Closure, Copy, Local, Mint, Minting, mint_of, minted, u
 from .maths.answers import answer_for_labels, answer_for_places
 from .plan import (
     Plan, GraphOp, PrimitiveOp, Composite, Edit, in_turn,
-    Contract, Cut, Delete, Insert, Nest, Rename, Replace, SetAttribute, RemoveAttribute, Unnest,
+    Contract, Cut, Delete, Insert, Nest, Rename, Replace, SetAttribute, RemoveAttribute, Uncut,
+    Unnest,
 )
 from .conditional import (
     ChoosesUnknowns, Condition, ConditionalNode, SetOwnsInside, drivers_in,
